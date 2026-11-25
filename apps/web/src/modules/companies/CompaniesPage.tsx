@@ -1,0 +1,371 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Box,
+  Typography,
+  Card,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Button,
+  TextField,
+  InputAdornment,
+  Chip,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  Grid,
+  CircularProgress,
+  Skeleton,
+  Alert,
+  IconButton,
+  Tooltip,
+} from '@mui/material';
+import {
+  Search as SearchIcon,
+  Add as AddIcon,
+  Business as BusinessIcon,
+  People as PeopleIcon,
+  Close as CloseIcon,
+  OpenInNew as OpenIcon,
+  Language as DomainIcon,
+  CloudUpload as UploadIcon,
+} from '@mui/icons-material';
+import { useNavigate } from 'react-router-dom';
+import api from '../../core/api/client';
+import { brandColors } from '../../core/theme/theme';
+import { BulkImportDialog } from '../../shared/components/BulkImportDialog';
+
+export const CompaniesPage: React.FC = () => {
+  const navigate = useNavigate();
+
+  const [companies, setCompanies] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [importOpen, setImportOpen] = useState(false);
+
+  // Add Company Modal
+  const [addOpen, setAddOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [domain, setDomain] = useState('');
+  const [industry, setIndustry] = useState('');
+  const [phone, setPhone] = useState('');
+  const [size, setSize] = useState('10-50');
+  const [addLoading, setAddLoading] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetchCompanies();
+  }, [search]);
+
+  useEffect(() => {
+    const onImported = () => fetchCompanies();
+    window.addEventListener('crm:data-imported', onImported);
+    return () => window.removeEventListener('crm:data-imported', onImported);
+  }, []);
+
+  const fetchCompanies = async () => {
+    setLoading(true);
+    try {
+      const params: any = {};
+      if (search) params.search = search;
+
+      const res = await api.get('/companies', { params });
+      setCompanies(res.data.companies);
+    } catch (err) {
+      console.error('Failed to load companies:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleAddCompany = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAddError(null);
+    setAddLoading(true);
+
+    try {
+      const res = await api.post('/companies', {
+        name,
+        domain,
+        industry,
+        phone,
+        size,
+      });
+
+      setAddOpen(false);
+      resetForm();
+      fetchCompanies();
+      if (res.data.company?.id) {
+        navigate(`/companies/${res.data.company.id}`);
+      }
+    } catch (err: any) {
+      setAddError(err.response?.data?.error || 'Failed to create company');
+    } finally {
+      setAddLoading(false);
+    }
+  };
+
+  const resetForm = () => {
+    setName('');
+    setDomain('');
+    setIndustry('');
+    setPhone('');
+    setSize('10-50');
+    setAddError(null);
+  };
+
+  return (
+    <Box sx={{ maxWidth: 1200, mx: 'auto' }}>
+      {/* Header */}
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
+        <Box>
+          <Typography variant="h4" fontWeight={700} color={brandColors.midnight}>
+            Companies
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            View accounts, organizational hierarchies, and account-level revenue
+          </Typography>
+        </Box>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <Button
+            variant="outlined"
+            startIcon={<UploadIcon />}
+            onClick={() => setImportOpen(true)}
+            sx={{
+              borderColor: brandColors.pastelLilac,
+              color: brandColors.electricViolet,
+              '&:hover': { borderColor: brandColors.electricViolet, bgcolor: brandColors.tintMist },
+              borderRadius: 2,
+              px: 2,
+              fontWeight: 600,
+            }}
+          >
+            Import Companies
+          </Button>
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={() => {
+              resetForm();
+              setAddOpen(true);
+            }}
+            sx={{
+              bgcolor: brandColors.electricViolet,
+              '&:hover': { bgcolor: brandColors.royalIndigo },
+              borderRadius: 2,
+              px: 2.5,
+            }}
+          >
+            Add Company
+          </Button>
+        </Box>
+      </Box>
+
+      {/* Filter & Search Bar */}
+      <Card sx={{ p: 2, mb: 3, border: '1px solid #ECE4F7' }}>
+        <TextField
+          placeholder="Search companies by name or domain (from 1st character)..."
+          size="small"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          sx={{ minWidth: 340, '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
+          InputProps={{
+            startAdornment: (
+              <InputAdornment position="start">
+                <SearchIcon sx={{ color: brandColors.lavender }} />
+              </InputAdornment>
+            ),
+            endAdornment: search ? (
+              <InputAdornment position="end">
+                <IconButton size="small" onClick={() => setSearch('')}>
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </InputAdornment>
+            ) : null,
+          }}
+        />
+      </Card>
+
+      {/* Companies Table */}
+      <Card sx={{ border: '1px solid #ECE4F7' }}>
+        <TableContainer>
+          <Table size="medium">
+            <TableHead sx={{ bgcolor: brandColors.canvasBg }}>
+              <TableRow>
+                <TableCell sx={{ fontWeight: 700, color: brandColors.midnight, py: 1.8 }}>Company Name</TableCell>
+                <TableCell sx={{ fontWeight: 700, color: brandColors.midnight }}>Domain</TableCell>
+                <TableCell sx={{ fontWeight: 700, color: brandColors.midnight }}>Industry</TableCell>
+                <TableCell sx={{ fontWeight: 700, color: brandColors.midnight }}>Contacts</TableCell>
+                <TableCell sx={{ fontWeight: 700, color: brandColors.midnight }}>Owner</TableCell>
+                <TableCell align="right" sx={{ fontWeight: 700, color: brandColors.midnight }}>Actions</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {loading ? (
+                Array.from(new Array(4)).map((_, i) => (
+                  <TableRow key={i}>
+                    <TableCell><Skeleton variant="text" width={160} height={24} /></TableCell>
+                    <TableCell><Skeleton variant="text" width={140} height={24} /></TableCell>
+                    <TableCell><Skeleton variant="text" width={120} height={24} /></TableCell>
+                    <TableCell><Skeleton variant="rounded" width={60} height={24} /></TableCell>
+                    <TableCell><Skeleton variant="text" width={100} height={24} /></TableCell>
+                    <TableCell><Skeleton variant="rounded" width={40} height={24} /></TableCell>
+                  </TableRow>
+                ))
+              ) : companies.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={6} align="center" sx={{ py: 6 }}>
+                    <BusinessIcon sx={{ fontSize: 48, color: brandColors.pastelLilac, mb: 1 }} />
+                    <Typography variant="subtitle1" fontWeight={600} color={brandColors.midnight}>
+                      No companies found
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      {search ? `No results for "${search}"` : 'Add an account or import your customer companies.'}
+                    </Typography>
+                  </TableCell>
+                </TableRow>
+              ) : (
+                companies.map((c) => (
+                  <TableRow
+                    key={c.id}
+                    hover
+                    sx={{ cursor: 'pointer', '&:hover': { bgcolor: '#FAF8FD' } }}
+                    onClick={() => navigate(`/companies/${c.id}`)}
+                  >
+                    <TableCell sx={{ fontWeight: 600, color: brandColors.midnight }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <BusinessIcon sx={{ color: brandColors.electricViolet, fontSize: 20 }} />
+                        <Typography variant="subtitle2" fontWeight={700}>
+                          {c.name}
+                        </Typography>
+                      </Box>
+                    </TableCell>
+                    <TableCell>
+                      {c.domain ? (
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6 }}>
+                          <DomainIcon sx={{ fontSize: 15, color: brandColors.lavender }} />
+                          <Typography variant="body2" color={brandColors.midnight}>
+                            {c.domain}
+                          </Typography>
+                        </Box>
+                      ) : (
+                        '—'
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Typography variant="body2" color="text.secondary">
+                        {c.industry || '—'}
+                      </Typography>
+                    </TableCell>
+                    <TableCell>
+                      <Chip
+                        icon={<PeopleIcon sx={{ fontSize: '14px !important' }} />}
+                        label={`${c.contactCount || 0} People`}
+                        size="small"
+                        sx={{
+                          bgcolor: brandColors.tintMist,
+                          color: brandColors.electricViolet,
+                          border: `1px solid ${brandColors.pastelLilac}`,
+                          fontWeight: 600,
+                          fontSize: '0.72rem',
+                        }}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Typography variant="body2" color="text.secondary">
+                        {c.ownerName}
+                      </Typography>
+                    </TableCell>
+                    <TableCell align="right" onClick={(e) => e.stopPropagation()}>
+                      <Tooltip title="View Detail">
+                        <IconButton
+                          size="small"
+                          onClick={() => navigate(`/companies/${c.id}`)}
+                          sx={{ color: brandColors.electricViolet }}
+                        >
+                          <OpenIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </Card>
+
+      {/* Add Company Dialog */}
+      <Dialog open={addOpen} onClose={() => setAddOpen(false)} maxWidth="xs" fullWidth>
+        <Box component="form" onSubmit={handleAddCompany}>
+          <DialogTitle sx={{ fontWeight: 700, color: brandColors.midnight }}>
+            Add New Company
+          </DialogTitle>
+          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
+            {addError && <Alert severity="error">{addError}</Alert>}
+
+            <TextField
+              label="Company Name"
+              required
+              fullWidth
+              size="small"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Acme Corporation"
+            />
+
+            <TextField
+              label="Company Domain or Website"
+              fullWidth
+              size="small"
+              value={domain}
+              onChange={(e) => setDomain(e.target.value)}
+              placeholder="e.g. acme.com"
+              helperText="Contacts with matching email domain will auto-link to this account"
+            />
+
+            <TextField
+              label="Industry"
+              fullWidth
+              size="small"
+              value={industry}
+              onChange={(e) => setIndustry(e.target.value)}
+              placeholder="e.g. Cloud Software / SaaS"
+            />
+
+            <TextField
+              label="Phone Number"
+              fullWidth
+              size="small"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
+          </DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2.5 }}>
+            <Button onClick={() => setAddOpen(false)} color="inherit">
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="contained"
+              disabled={addLoading}
+              sx={{ bgcolor: brandColors.electricViolet, '&:hover': { bgcolor: brandColors.royalIndigo } }}
+            >
+              {addLoading ? <CircularProgress size={20} color="inherit" /> : 'Create Company'}
+            </Button>
+          </DialogActions>
+        </Box>
+      </Dialog>
+      <BulkImportDialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        defaultEntity="companies"
+        onImportSuccess={() => fetchCompanies()}
+      />
+    </Box>
+  );
+};

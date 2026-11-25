@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
-import { Activity } from '../../models/Activity.js';
-import { Deal } from '../../models/Deal.js';
-import { Contact } from '../../models/Contact.js';
+import { Activity } from './activity.model.js';
+import { Deal } from '../deals/deal.model.js';
+import { Contact } from '../contacts/contact.model.js';
 
 export async function listActivities(req: Request, res: Response): Promise<void> {
   try {

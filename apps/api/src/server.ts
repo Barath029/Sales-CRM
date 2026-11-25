@@ -9,7 +9,7 @@ import companyRoutes from './modules/companies/company.routes.js';
 import dealRoutes from './modules/deals/deal.routes.js';
 import activityRoutes from './modules/activities/activity.routes.js';
 import reportRoutes from './modules/reports/report.routes.js';
-import importRoutes from './modules/import_export/import.routes.js';
+import importRoutes from './modules/import-export/import.routes.js';
 import { ensureStaticAdmin } from './modules/auth/auth.controller.js';
 
 export const app = express();

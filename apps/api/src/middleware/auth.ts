@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { config } from '../core/config.js';
-import { User } from '../models/User.js';
+import { User } from '../modules/auth/user.model.js';
 
 interface JWTPayload {
   userId: string;

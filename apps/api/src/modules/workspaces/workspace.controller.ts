@@ -1,8 +1,8 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { inviteUserSchema } from '@crm/shared';
-import { Workspace } from '../../models/Workspace.js';
-import { User } from '../../models/User.js';
+import { Workspace } from './workspace.model.js';
+import { User } from '../../modules/auth/user.model.js';
 
 export async function getCurrentWorkspace(req: Request, res: Response): Promise<void> {
   try {

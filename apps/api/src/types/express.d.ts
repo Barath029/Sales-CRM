@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { IUserDoc, IUserMembership } from '../models/User.js';
+import { IUserDoc, IUserMembership } from '../modules/auth/user.model.js';
 
 declare global {
   namespace Express {

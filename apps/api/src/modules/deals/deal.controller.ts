@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
-import { Deal } from '../../models/Deal.js';
-import { Workspace } from '../../models/Workspace.js';
-import { Pipeline, DEFAULT_PIPELINE_STAGES } from '../../models/Pipeline.js';
+import { Deal } from './deal.model.js';
+import { Workspace } from '../workspaces/workspace.model.js';
+import { Pipeline, DEFAULT_PIPELINE_STAGES } from './pipeline.model.js';
 
 const STAGE_PROBABILITIES: Record<string, number> = {
   new: 10,

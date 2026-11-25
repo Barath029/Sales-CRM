@@ -1,8 +1,8 @@
 import { Request, Response } from 'express';
 import { createCompanySchema, updateCompanySchema } from '@crm/shared';
-import { Company } from '../../models/Company.js';
-import { Contact } from '../../models/Contact.js';
-import { User } from '../../models/User.js';
+import { Company } from './company.model.js';
+import { Contact } from '../contacts/contact.model.js';
+import { User } from '../../modules/auth/user.model.js';
 
 function extractDomain(urlOrEmail?: string): string | undefined {
   if (!urlOrEmail) return undefined;

@@ -1,19 +1,19 @@
 import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { useAuth } from './context/AuthContext';
-import { AppLayout } from './components/layout/AppLayout';
-import { LoginPage } from './pages/auth/LoginPage';
-import { RegisterPage } from './pages/auth/RegisterPage';
-import { TodayPage } from './pages/dashboard/TodayPage';
-import { ContactsPage } from './pages/contacts/ContactsPage';
-import { ContactDetailPage } from './pages/contacts/ContactDetailPage';
-import { CompaniesPage } from './pages/companies/CompaniesPage';
-import { CompanyDetailPage } from './pages/companies/CompanyDetailPage';
-import { DealsPage } from './pages/deals/DealsPage';
-import { TasksPage } from './pages/tasks/TasksPage';
-import { ReportsPage } from './pages/reports/ReportsPage';
-import { SegmentsPage } from './pages/segments/SegmentsPage';
-import { WorkspaceSettingsPage } from './pages/settings/WorkspaceSettingsPage';
+import { useAuth } from './core/auth/AuthContext';
+import { AppLayout } from './shared/layout/AppLayout';
+import { LoginPage } from './modules/auth/LoginPage';
+import { RegisterPage } from './modules/auth/RegisterPage';
+import { TodayPage } from './modules/dashboard/TodayPage';
+import { ContactsPage } from './modules/contacts/ContactsPage';
+import { ContactDetailPage } from './modules/contacts/ContactDetailPage';
+import { CompaniesPage } from './modules/companies/CompaniesPage';
+import { CompanyDetailPage } from './modules/companies/CompanyDetailPage';
+import { DealsPage } from './modules/deals/DealsPage';
+import { TasksPage } from './modules/tasks/TasksPage';
+import { ReportsPage } from './modules/reports/ReportsPage';
+import { SegmentsPage } from './modules/segments/SegmentsPage';
+import { WorkspaceSettingsPage } from './modules/settings/WorkspaceSettingsPage';
 import { CircularProgress, Box } from '@mui/material';
 
 export const App: React.FC = () => {

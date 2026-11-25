@@ -1,8 +1,8 @@
 import { Request, Response } from 'express';
-import { Deal } from '../../models/Deal.js';
-import { Contact } from '../../models/Contact.js';
-import { Activity } from '../../models/Activity.js';
-import { Company } from '../../models/Company.js';
+import { Deal } from '../deals/deal.model.js';
+import { Contact } from '../contacts/contact.model.js';
+import { Activity } from '../activities/activity.model.js';
+import { Company } from '../companies/company.model.js';
 
 export async function getDashboardReports(req: Request, res: Response): Promise<void> {
   try {

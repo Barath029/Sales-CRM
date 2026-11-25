@@ -1,8 +1,8 @@
 import { Request, Response } from 'express';
 import { createContactSchema, updateContactSchema, mergeContactsSchema } from '@crm/shared';
-import { Contact } from '../../models/Contact.js';
-import { Company } from '../../models/Company.js';
-import { Workspace } from '../../models/Workspace.js';
+import { Contact } from './contact.model.js';
+import { Company } from '../companies/company.model.js';
+import { Workspace } from '../workspaces/workspace.model.js';
 
 function extractEmailDomain(email?: string): string | undefined {
   if (!email || !email.includes('@')) return undefined;

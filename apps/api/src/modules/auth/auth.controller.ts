@@ -1,9 +1,9 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { registerSchema, loginSchema } from '@crm/shared';
-import { User } from '../../models/User.js';
-import { Workspace } from '../../models/Workspace.js';
-import { Pipeline, DEFAULT_PIPELINE_STAGES } from '../../models/Pipeline.js';
+import { User } from '../../modules/auth/user.model.js';
+import { Workspace } from '../workspaces/workspace.model.js';
+import { Pipeline, DEFAULT_PIPELINE_STAGES } from '../deals/pipeline.model.js';
 import { generateToken } from '../../middleware/auth.js';
 
 export async function register(req: Request, res: Response): Promise<void> {

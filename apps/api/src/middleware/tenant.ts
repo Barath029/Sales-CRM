@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import mongoose from 'mongoose';
-import { Workspace } from '../models/Workspace.js';
+import { Workspace } from '../modules/workspaces/workspace.model.js';
 
 export async function tenantContext(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
