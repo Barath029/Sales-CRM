@@ -1,0 +1,14 @@
+{
+  "name": "sales-crm-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm --filter \"@crm/*\" --parallel run dev",
+    "build": "pnpm --filter \"@crm/*\" run build",
+    "lint": "pnpm --filter \"@crm/*\" run lint",
+    "test": "pnpm --filter \"@crm/*\" run test"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.5"
+  }
+}
