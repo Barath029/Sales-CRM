@@ -95,6 +95,66 @@ export async function createPipeline(req: Request, res: Response): Promise<void>
   }
 }
 
+export async function updatePipeline(req: Request, res: Response): Promise<void> {
+  try {
+    const { id } = req.params;
+    const { name, stages } = req.body;
+
+    if (!name && !Array.isArray(stages)) {
+      res.status(400).json({ error: 'Pipeline name or stages required' });
+      return;
+    }
+
+    const cleanName = name ? String(name).trim() : null;
+    if (cleanName) {
+      const dupRes = await query(
+        `SELECT id FROM pipelines WHERE workspace_id = $1 AND lower(name) = lower($2) AND id <> $3 LIMIT 1`,
+        [req.workspaceId, cleanName, id]
+      );
+      if (dupRes.rows[0]) {
+        res.status(409).json({ error: `Pipeline "${cleanName}" already exists in this workspace.` });
+        return;
+      }
+    }
+
+    const mappedStages = Array.isArray(stages)
+      ? stages.map((s: any, idx: number) => ({
+          id: s.id || `stage_${idx + 1}`,
+          name: String(s.name || `Stage ${idx + 1}`).trim(),
+          position: idx + 1,
+          color: s.color || undefined,
+          probability: s.probability ?? 50,
+          type:
+            s.type ||
+            (String(s.name || '').toLowerCase().includes('won')
+              ? 'won'
+              : String(s.name || '').toLowerCase().includes('lost')
+              ? 'lost'
+              : 'open'),
+        }))
+      : null;
+
+    const updated = await query(
+      `UPDATE pipelines
+       SET name = COALESCE($1, name),
+           stages = COALESCE($2::jsonb, stages),
+           updated_at = NOW()
+       WHERE id = $3 AND workspace_id = $4
+       RETURNING *`,
+      [cleanName, mappedStages ? JSON.stringify(mappedStages) : null, id, req.workspaceId]
+    );
+
+    if (!updated.rowCount || updated.rowCount === 0) {
+      res.status(404).json({ error: 'Pipeline not found' });
+      return;
+    }
+
+    res.json({ pipeline: formatPipeline(updated.rows[0]) });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update pipeline' });
+  }
+}
+
 export async function deletePipeline(req: Request, res: Response): Promise<void> {
   try {
     const { id } = req.params;

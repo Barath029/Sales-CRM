@@ -50,6 +50,9 @@ import {
   FilterAltOutlined as FunnelIcon,
   DeleteOutline as DeleteIcon,
   VisibilityOutlined as ViewIcon,
+  EditOutlined as EditIcon,
+  ArrowUpward as MoveUpIcon,
+  ArrowDownward as MoveDownIcon,
 } from '@mui/icons-material';
 import api from '../../core/api/client';
 import { brandColors } from '../../core/theme/theme';
@@ -227,6 +230,157 @@ export const DealsPage: React.FC = () => {
     }
   };
 
+  // Edit Pipeline & Stages modal state (persisted in sessionStorage across module/tab switches)
+  const PIPELINE_DRAFT_KEY = 'crm:pipeline_edit_draft';
+  const loadDraft = () => {
+    try {
+      const raw = sessionStorage.getItem(PIPELINE_DRAFT_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  };
+  const initialDraft = loadDraft();
+
+  const [editPipelineOpen, setEditPipelineOpen] = useState<boolean>(Boolean(initialDraft?.open));
+  const [editingPipelineId, setEditingPipelineId] = useState<string | null>(initialDraft?.editingPipelineId ?? null);
+  const [editPipelineName, setEditPipelineName] = useState<string>(initialDraft?.name ?? '');
+  const [editStages, setEditStages] = useState<Array<{ id: string; name: string; probability: number | ''; color?: string }>>(
+    Array.isArray(initialDraft?.stages) ? initialDraft.stages : []
+  );
+  const [editPipelineError, setEditPipelineError] = useState<string | null>(null);
+  const [editPipelineLoading, setEditPipelineLoading] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (editPipelineOpen) {
+        sessionStorage.setItem(
+          PIPELINE_DRAFT_KEY,
+          JSON.stringify({
+            open: true,
+            editingPipelineId,
+            name: editPipelineName,
+            stages: editStages,
+          })
+        );
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [editPipelineOpen, editingPipelineId, editPipelineName, editStages]);
+
+  const handleCancelPipelineEdit = () => {
+    try {
+      sessionStorage.removeItem(PIPELINE_DRAFT_KEY);
+    } catch {
+      // Ignore
+    }
+    setEditPipelineOpen(false);
+    setEditPipelineError(null);
+  };
+
+  const handleOpenEditPipeline = (pipeline: any) => {
+    setEditingPipelineId(pipeline._id || pipeline.id);
+    setEditPipelineName(pipeline.name || '');
+    setEditStages(
+      (pipeline.stages || []).map((s: any, idx: number) => ({
+        id: s.id || `stage_${idx + 1}`,
+        name: s.name || `Stage ${idx + 1}`,
+        probability: s.probability ?? 50,
+        color: s.color,
+      }))
+    );
+    setEditPipelineError(null);
+    setEditPipelineOpen(true);
+  };
+
+  const handleOpenCustomizeTemplate = (tmpl: PipelineTemplate) => {
+    setEditingPipelineId(null);
+    setEditPipelineName(tmpl.name);
+    setEditStages(
+      tmpl.stages.map((s: any, idx: number) => ({
+        id: s.id || `stage_${idx + 1}`,
+        name: s.name,
+        probability: s.probability ?? 50,
+        color: s.color,
+      }))
+    );
+    setEditPipelineError(null);
+    setEditPipelineOpen(true);
+  };
+
+  const handleMoveEditStage = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= editStages.length) return;
+    setEditStages((prev) => {
+      const copy = [...prev];
+      const [item] = copy.splice(idx, 1);
+      copy.splice(target, 0, item);
+      return copy;
+    });
+  };
+
+  const handleSavePipelineEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = editPipelineName.trim();
+    if (!trimmedName) {
+      setEditPipelineError('Pipeline name is required.');
+      return;
+    }
+    const validStages = editStages
+      .map((s, idx) => ({
+        ...s,
+        name: s.name.trim(),
+        id: s.id || `stage_${idx + 1}`,
+        probability: s.probability === '' ? 0 : Number(s.probability),
+      }))
+      .filter((s) => s.name.length > 0);
+
+    if (validStages.length < 2) {
+      setEditPipelineError('Please keep at least 2 stages in the pipeline.');
+      return;
+    }
+
+    setEditPipelineLoading(true);
+    setEditPipelineError(null);
+    try {
+      if (editingPipelineId) {
+        const res = await api.patch(`/deals/pipelines/${editingPipelineId}`, {
+          name: trimmedName,
+          stages: validStages,
+        });
+        const updated = res.data.pipeline;
+        setPipelines((prev) => prev.map((p) => ((p._id || p.id) === editingPipelineId ? updated : p)));
+        if ((activePipeline?._id || activePipeline?.id) === editingPipelineId) {
+          setActivePipeline(updated);
+        }
+        setCloningSuccessMsg(`Updated pipeline "${updated.name}".`);
+      } else {
+        const res = await api.post('/deals/pipelines', {
+          name: trimmedName,
+          stages: validStages,
+          isDefault: false,
+        });
+        const created = res.data.pipeline;
+        setPipelines((prev) => [...prev, created]);
+        setActivePipeline(created);
+        setTemplateMode(false);
+        setCloningSuccessMsg(`Created pipeline "${created.name}" from template.`);
+      }
+      try {
+        sessionStorage.removeItem(PIPELINE_DRAFT_KEY);
+      } catch {
+        // Ignore
+      }
+      setEditPipelineOpen(false);
+      setTimeout(() => setCloningSuccessMsg(''), 4000);
+    } catch (err: any) {
+      setEditPipelineError(err.response?.data?.error || 'Failed to save pipeline changes.');
+    } finally {
+      setEditPipelineLoading(false);
+    }
+  };
+
   const handleOpenAddForStage = (stId: string) => {
     setStageId(stId);
     setDealName('');
@@ -303,26 +457,50 @@ export const DealsPage: React.FC = () => {
     id: s.id,
     name: s.name,
     color: s.color || brandColors.electricViolet,
+    type:
+      s.type ||
+      (s.id === 'won' || /won|paid|complete|hired|placed|enrolled/i.test(s.name || '')
+        ? 'won'
+        : s.id === 'lost' || /lost|drop|reject|cancel/i.test(s.name || '')
+        ? 'lost'
+        : 'open'),
   })) || [
-    { id: 'new', name: 'Qualification', color: '#6A2FC8' },
-    { id: 'contacted', name: 'Needs Analysis', color: '#2563EB' },
-    { id: 'meeting', name: 'Proposal / Price Quote', color: '#0284C7' },
-    { id: 'proposal_sent', name: 'Negotiation / Review', color: '#D97706' },
-    { id: 'won', name: 'Closed Won', color: '#16A34A' },
-    { id: 'lost', name: 'Closed Lost', color: '#DC2626' },
+    { id: 'new', name: 'Qualification', color: '#6A2FC8', type: 'open' },
+    { id: 'contacted', name: 'Needs Analysis', color: '#2563EB', type: 'open' },
+    { id: 'meeting', name: 'Proposal / Price Quote', color: '#0284C7', type: 'open' },
+    { id: 'proposal_sent', name: 'Negotiation / Review', color: '#D97706', type: 'open' },
+    { id: 'won', name: 'Closed Won', color: '#16A34A', type: 'won' },
+    { id: 'lost', name: 'Closed Lost', color: '#DC2626', type: 'lost' },
   ];
+
+  const wonStageIds = new Set<string>(
+    currentStages.filter((s: any) => s.type === 'won' || s.id === 'won').map((s: any) => s.id)
+  );
+  const lostStageIds = new Set<string>(
+    currentStages.filter((s: any) => s.type === 'lost' || s.id === 'lost').map((s: any) => s.id)
+  );
+
+  // Visible Kanban columns based on filterMode
+  const visibleStages = currentStages.filter((s: any) => {
+    if (filterMode === 'open') return !wonStageIds.has(s.id) && !lostStageIds.has(s.id);
+    if (filterMode === 'won') return wonStageIds.has(s.id);
+    if (filterMode === 'lost') return lostStageIds.has(s.id);
+    return true;
+  });
 
   // Filtered Deals
   const filteredDeals = deals.filter((d) => {
-    if (filterMode === 'open') return d.stageId !== 'won' && d.stageId !== 'lost';
-    if (filterMode === 'won') return d.stageId === 'won';
-    if (filterMode === 'lost') return d.stageId === 'lost';
+    if (filterMode === 'open') return !wonStageIds.has(d.stageId) && !lostStageIds.has(d.stageId);
+    if (filterMode === 'won') return wonStageIds.has(d.stageId);
+    if (filterMode === 'lost') return lostStageIds.has(d.stageId);
     return true;
   }).sort((a, b) => {
     if (sortBy === 'amount') return (b.amount || 0) - (a.amount || 0);
     if (sortBy === 'closeDate') return new Date(a.expectedClose || 0).getTime() - new Date(b.expectedClose || 0).getTime();
     return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
   });
+
+  const filteredTotal = filteredDeals.reduce((sum, d) => sum + Number(d.amount || 0), 0);
 
   // Filtered Templates by search query
   const teamTemplates = PIPELINE_TEMPLATES.filter(
@@ -335,11 +513,11 @@ export const DealsPage: React.FC = () => {
   return (
     <Box sx={{ display: 'flex', width: '100%', height: 'calc(100vh - 66px)', overflow: 'hidden' }}>
       {/* ============================================================== */}
-      {/* BIGIN-STYLE SUB-SIDEBAR (Pipelines & Clone from Template)       */}
+      {/* BIGIN-STYLE SUB-SIDEBAR (Pipelines & Use a Template)           */}
       {/* ============================================================== */}
       <Box
         sx={{
-          width: pipelineRailOpen ? (templateMode ? 220 : 190) : 0,
+          width: pipelineRailOpen ? (templateMode ? 240 : 215) : 0,
           transition: 'width 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
           bgcolor: templateMode ? '#0F172A' : '#FFFFFF',
           color: templateMode ? '#FFFFFF' : brandColors.midnight,
@@ -348,7 +526,6 @@ export const DealsPage: React.FC = () => {
           flexDirection: 'column',
           justifyContent: 'space-between',
           overflow: 'hidden',
-          whiteSpace: 'nowrap',
           flexShrink: 0,
         }}
       >
@@ -366,7 +543,7 @@ export const DealsPage: React.FC = () => {
               >
                 Team Pipelines
               </Typography>
-              <Tooltip title="Clone new pipeline from template">
+              <Tooltip title="Use a pipeline template">
                 <IconButton size="small" onClick={() => setTemplateMode(true)} sx={{ p: 0.3 }}>
                   <AddIcon sx={{ fontSize: 16, color: brandColors.electricViolet }} />
                 </IconButton>
@@ -406,6 +583,25 @@ export const DealsPage: React.FC = () => {
                     </Typography>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.2, flexShrink: 0 }}>
                       {isActive && <CheckIcon sx={{ fontSize: 15 }} />}
+                      <Tooltip title="Edit pipeline & stages">
+                        <IconButton
+                          size="small"
+                          className="pipeline-delete-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenEditPipeline(p);
+                          }}
+                          sx={{
+                            p: 0.25,
+                            opacity: 0.35,
+                            color: brandColors.electricViolet,
+                            transition: 'opacity 0.15s ease',
+                            '&:hover': { opacity: 1, bgcolor: '#F2E9FF' },
+                          }}
+                        >
+                          <EditIcon sx={{ fontSize: 14 }} />
+                        </IconButton>
+                      </Tooltip>
                       {pipelines.length > 1 && (
                         <Tooltip title="Remove pipeline">
                           <IconButton
@@ -433,41 +629,42 @@ export const DealsPage: React.FC = () => {
               })}
             </Box>
 
-            {/* Clone from Template Link (Direct Trigger to Bigin Cloner View) */}
+            {/* Use a Template Link */}
             <Divider sx={{ my: 1.5, borderColor: '#ECE4F7' }} />
             <Box
               onClick={() => setTemplateMode(true)}
               sx={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: 0.8,
-                p: 1,
+                gap: 1,
+                p: 1.1,
                 borderRadius: 1.5,
                 bgcolor: '#FAF8FD',
                 cursor: 'pointer',
                 border: '1px dashed #D1B8FF',
+                overflow: 'hidden',
                 '&:hover': { bgcolor: brandColors.tintMist },
               }}
             >
-              <TemplateIcon sx={{ fontSize: 16, color: brandColors.electricViolet }} />
-              <Box>
-                <Typography variant="subtitle2" fontWeight={700} color={brandColors.midnight} sx={{ fontSize: '0.75rem' }}>
-                  Clone from a Template
+              <TemplateIcon sx={{ fontSize: 18, color: brandColors.electricViolet, flexShrink: 0 }} />
+              <Box sx={{ minWidth: 0, flex: 1 }}>
+                <Typography variant="subtitle2" noWrap fontWeight={700} color={brandColors.midnight} sx={{ fontSize: '0.76rem', lineHeight: 1.25 }}>
+                  Use a Template
                 </Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.64rem' }}>
+                <Typography variant="caption" noWrap color="text.secondary" sx={{ fontSize: '0.66rem', display: 'block', lineHeight: 1.2 }}>
                   Browse Teams & Industries
                 </Typography>
               </Box>
             </Box>
           </Box>
         ) : (
-          /* TEMPLATE BROWSER SUB-RAIL (Exact Replica of Bigin Left Panel) */
+          /* TEMPLATE BROWSER SUB-RAIL */
           <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
             {/* Header with Search and Back */}
             <Box sx={{ p: 1.5, borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
                 <Typography variant="subtitle2" fontWeight={700} color="#FFFFFF" sx={{ fontSize: '0.82rem' }}>
-                  Clone from a Template
+                  Use a Template
                 </Typography>
                 <IconButton size="small" onClick={() => setTemplateMode(false)} sx={{ color: 'rgba(255,255,255,0.7)', p: 0.2 }}>
                   <BackIcon sx={{ fontSize: 16 }} />
@@ -703,7 +900,7 @@ export const DealsPage: React.FC = () => {
 
               {/* Active Pipeline Badge & Metrics */}
               <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: '0.75rem', ml: 1 }}>
-                Pipeline: <strong>{activePipeline?.name || 'Sales Pipeline'}</strong> • Total: <strong>{formatCurrency(metrics?.totalPipelineValue || 0)}</strong> ({deals.length} deals)
+                Pipeline: <strong>{activePipeline?.name || 'Sales Pipeline'}</strong> • Total: <strong>{formatCurrency(filteredTotal)}</strong> ({filteredDeals.length} {filteredDeals.length === 1 ? 'deal' : 'deals'})
               </Typography>
             </Box>
 
@@ -1011,6 +1208,28 @@ export const DealsPage: React.FC = () => {
                       </Button>
 
                       <Button
+                        variant="outlined"
+                        startIcon={<EditIcon sx={{ fontSize: 17 }} />}
+                        onClick={() =>
+                          existingMatch
+                            ? handleOpenEditPipeline(existingMatch)
+                            : handleOpenCustomizeTemplate(selectedTemplate)
+                        }
+                        sx={{
+                          borderColor: '#CBD5E1',
+                          color: brandColors.midnight,
+                          fontWeight: 700,
+                          fontSize: '0.84rem',
+                          textTransform: 'none',
+                          px: 2.2,
+                          py: 0.9,
+                          borderRadius: 2,
+                        }}
+                      >
+                        {existingMatch ? 'Edit Pipeline' : 'Use & Edit'}
+                      </Button>
+
+                      <Button
                         variant="contained"
                         disabled={cloningLoading || Boolean(existingMatch)}
                         onClick={() => handleUseTemplate(selectedTemplate)}
@@ -1082,7 +1301,7 @@ export const DealsPage: React.FC = () => {
                   '&::-webkit-scrollbar-thumb': { bgcolor: brandColors.pastelLilac, borderRadius: 4 },
                 }}
               >
-                {currentStages.map((st: any) => {
+                {visibleStages.map((st: any) => {
                   const stageDeals = filteredDeals.filter((d) => d.stageId === st.id);
                   const stageTotal = stageDeals.reduce((sum, d) => sum + (d.amount || 0), 0);
 
@@ -1546,6 +1765,149 @@ export const DealsPage: React.FC = () => {
               sx={{ bgcolor: targetStage === 'lost' ? '#DC2626' : brandColors.electricViolet, textTransform: 'none' }}
             >
               Update Stage
+            </Button>
+          </DialogActions>
+        </Box>
+      </Dialog>
+
+      {/* Edit Pipeline & Stages Modal */}
+      <Dialog
+        open={editPipelineOpen}
+        onClose={(_, reason) => {
+          if (reason !== 'backdropClick') handleCancelPipelineEdit();
+        }}
+        maxWidth="sm"
+        fullWidth
+      >
+        <Box component="form" onSubmit={handleSavePipelineEdit}>
+          <DialogTitle sx={{ fontWeight: 700, color: brandColors.midnight }}>
+            {editingPipelineId ? 'Edit Pipeline & Stages' : 'Customize & Use Template'}
+          </DialogTitle>
+          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '16px !important' }}>
+            {editPipelineError && <Alert severity="error">{editPipelineError}</Alert>}
+
+            <TextField
+              label="Pipeline Name"
+              required
+              fullWidth
+              size="small"
+              value={editPipelineName}
+              onChange={(e) => setEditPipelineName(e.target.value)}
+            />
+
+            <Box>
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+                <Typography variant="caption" fontWeight={700} color="text.secondary" sx={{ textTransform: 'uppercase' }}>
+                  Pipeline Stages ({editStages.length})
+                </Typography>
+                <Button
+                  size="small"
+                  startIcon={<AddIcon />}
+                  onClick={() =>
+                    setEditStages((prev) => [
+                      ...prev,
+                      {
+                        id: `stage_${Date.now()}`,
+                        name: `New Stage ${prev.length + 1}`,
+                        probability: 100,
+                      },
+                    ])
+                  }
+                  sx={{ textTransform: 'none', fontWeight: 700, color: brandColors.electricViolet }}
+                >
+                  Add Stage
+                </Button>
+              </Box>
+
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, maxHeight: 300, overflowY: 'auto', pr: 0.5 }}>
+                {editStages.map((st, idx) => (
+                  <Box
+                    key={st.id}
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 1,
+                      p: 1,
+                      borderRadius: 1.5,
+                      border: '1px solid #ECE4F7',
+                      bgcolor: '#FAF8FD',
+                    }}
+                  >
+                    <Typography variant="caption" fontWeight={700} color="text.secondary" sx={{ width: 22, textAlign: 'center' }}>
+                      {idx + 1}.
+                    </Typography>
+                    <TextField
+                      size="small"
+                      fullWidth
+                      value={st.name}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setEditStages((prev) => prev.map((item, i) => (i === idx ? { ...item, name: val } : item)));
+                      }}
+                      placeholder="Stage name"
+                      sx={{ bgcolor: '#FFFFFF' }}
+                    />
+                    <TextField
+                      size="small"
+                      type="text"
+                      label="Win %"
+                      value={st.probability}
+                      onFocus={() => {
+                        if (st.probability === 0) {
+                          setEditStages((prev) => prev.map((item, i) => (i === idx ? { ...item, probability: '' } : item)));
+                        }
+                      }}
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+                        if (digits === '') {
+                          setEditStages((prev) => prev.map((item, i) => (i === idx ? { ...item, probability: '' } : item)));
+                          return;
+                        }
+                        const clamped = Math.min(100, Number(digits));
+                        setEditStages((prev) => prev.map((item, i) => (i === idx ? { ...item, probability: clamped } : item)));
+                      }}
+                      onBlur={() => {
+                        if (st.probability === '') {
+                          setEditStages((prev) => prev.map((item, i) => (i === idx ? { ...item, probability: 0 } : item)));
+                        }
+                      }}
+                      inputProps={{ inputMode: 'numeric', style: { textAlign: 'center', paddingLeft: 8, paddingRight: 8 } }}
+                      sx={{
+                        width: 84,
+                        flexShrink: 0,
+                        bgcolor: '#FFFFFF',
+                      }}
+                    />
+                    <IconButton size="small" disabled={idx === 0} onClick={() => handleMoveEditStage(idx, -1)}>
+                      <MoveUpIcon fontSize="small" />
+                    </IconButton>
+                    <IconButton size="small" disabled={idx === editStages.length - 1} onClick={() => handleMoveEditStage(idx, 1)}>
+                      <MoveDownIcon fontSize="small" />
+                    </IconButton>
+                    <IconButton
+                      size="small"
+                      color="error"
+                      disabled={editStages.length <= 2}
+                      onClick={() => setEditStages((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      <DeleteIcon fontSize="small" />
+                    </IconButton>
+                  </Box>
+                ))}
+              </Box>
+            </Box>
+          </DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2.5 }}>
+            <Button onClick={handleCancelPipelineEdit} color="inherit" sx={{ textTransform: 'none' }}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="contained"
+              disabled={editPipelineLoading}
+              sx={{ bgcolor: brandColors.electricViolet, textTransform: 'none', fontWeight: 700 }}
+            >
+              {editPipelineLoading ? <CircularProgress size={20} color="inherit" /> : editingPipelineId ? 'Save Changes' : 'Create Pipeline'}
             </Button>
           </DialogActions>
         </Box>

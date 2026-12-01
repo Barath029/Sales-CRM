@@ -6,6 +6,7 @@ import {
   deleteDeal,
   listPipelines,
   createPipeline,
+  updatePipeline,
   setDefaultPipeline,
   deletePipeline,
 } from './deal.controller.js';
@@ -18,6 +19,7 @@ router.use(authenticate, tenantContext);
 
 router.get('/pipelines', listPipelines);
 router.post('/pipelines', createPipeline);
+router.patch('/pipelines/:id', updatePipeline);
 router.patch('/pipelines/:id/default', setDefaultPipeline);
 router.delete('/pipelines/:id', deletePipeline);
 
