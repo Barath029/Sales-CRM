@@ -233,28 +233,61 @@ export const ReportsPage: React.FC = () => {
               subheader="Monthly acquisition velocity"
             />
             <Divider sx={{ borderColor: '#ECE4F7' }} />
-            <CardContent sx={{ p: 3 }}>
-              <Box sx={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-around', height: 180, pt: 2 }}>
-                {leadsTrend.map((item: any) => (
-                  <Box key={item.month} sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
-                    <Typography variant="caption" fontWeight={700} color={brandColors.electricViolet}>
-                      {item.leads}
-                    </Typography>
-                    <Box
-                      sx={{
-                        width: 48,
-                        height: Math.max(20, item.leads * 14),
-                        bgcolor: brandColors.electricViolet,
-                        borderRadius: '6px 6px 0 0',
-                        transition: 'height 0.3s ease',
-                      }}
-                    />
-                    <Typography variant="caption" fontWeight={600} color="text.secondary">
-                      {item.month}
-                    </Typography>
+            <CardContent sx={{ p: 3, overflow: 'hidden' }}>
+              {(() => {
+                const maxLeads = Math.max(1, ...leadsTrend.map((d: any) => Number(d.leads || 0)));
+                const MAX_BAR_HEIGHT = 120;
+                return (
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'flex-end',
+                      justifyContent: 'space-around',
+                      height: 190,
+                      pt: 2,
+                      gap: 1.5,
+                    }}
+                  >
+                    {leadsTrend.map((item: any) => {
+                      const count = Number(item.leads || 0);
+                      const barHeight =
+                        count === 0
+                          ? 6
+                          : Math.max(12, Math.round((count / maxLeads) * MAX_BAR_HEIGHT));
+                      return (
+                        <Box
+                          key={item.month}
+                          sx={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            gap: 0.8,
+                            flex: 1,
+                            maxWidth: 80,
+                          }}
+                        >
+                          <Typography variant="caption" fontWeight={700} color={brandColors.electricViolet}>
+                            {count}
+                          </Typography>
+                          <Box
+                            sx={{
+                              width: '100%',
+                              maxWidth: 48,
+                              height: barHeight,
+                              bgcolor: count === 0 ? '#E5DCF5' : brandColors.electricViolet,
+                              borderRadius: '6px 6px 0 0',
+                              transition: 'height 0.3s ease',
+                            }}
+                          />
+                          <Typography variant="caption" fontWeight={600} color="text.secondary">
+                            {item.month}
+                          </Typography>
+                        </Box>
+                      );
+                    })}
                   </Box>
-                ))}
-              </Box>
+                );
+              })()}
             </CardContent>
           </Card>
         </Grid>

@@ -20,7 +20,7 @@ import {
   DashboardOutlined as TodayIcon,
   PeopleAltOutlined as ContactsIcon,
   BusinessOutlined as CompaniesIcon,
-  CheckCircleOutline as TasksIcon,
+  EventNoteOutlined as ActivitiesIcon,
   BarChartOutlined as ReportsIcon,
   FilterListOutlined as SegmentsIcon,
   SettingsOutlined as SettingsIcon,
@@ -36,7 +36,7 @@ import { brandColors } from '../../core/theme/theme';
 import { BulkImportDialog } from '../components/BulkImportDialog';
 
 // Bigin-style slim rail width and compact topbar
-const SLIM_RAIL_WIDTH = 64;
+const SLIM_RAIL_WIDTH = 76;
 const APP_BAR_HEIGHT = 48;
 
 const NAV_ITEMS = [
@@ -44,7 +44,7 @@ const NAV_ITEMS = [
   { label: 'Today', path: '/', icon: <TodayIcon sx={{ fontSize: 20 }} /> },
   { label: 'Contacts', path: '/contacts', icon: <ContactsIcon sx={{ fontSize: 20 }} /> },
   { label: 'Companies', path: '/companies', icon: <CompaniesIcon sx={{ fontSize: 20 }} /> },
-  { label: 'Tasks', path: '/tasks', icon: <TasksIcon sx={{ fontSize: 20 }} /> },
+  { label: 'Activities', path: '/activities', icon: <ActivitiesIcon sx={{ fontSize: 20 }} /> },
   { label: 'Reports', path: '/reports', icon: <ReportsIcon sx={{ fontSize: 20 }} /> },
   { label: 'Segments', path: '/segments', icon: <SegmentsIcon sx={{ fontSize: 20 }} /> },
 ];
@@ -132,8 +132,9 @@ export const AppLayout: React.FC = () => {
                   <Box
                     onClick={() => navigate(item.path)}
                     sx={{
-                      width: 52,
-                      height: 50,
+                      width: 64,
+                      height: 52,
+                      px: 0.5,
                       borderRadius: 1.5,
                       display: 'flex',
                       flexDirection: 'column',
@@ -156,24 +157,25 @@ export const AppLayout: React.FC = () => {
                       <Box
                         sx={{
                           position: 'absolute',
-                          left: 2,
-                          top: 8,
-                          bottom: 8,
+                          left: -6,
+                          top: 10,
+                          bottom: 10,
                           width: 3.5,
-                          borderRadius: 2,
+                          borderRadius: '0 4px 4px 0',
                           bgcolor: brandColors.lavender,
                         }}
                       />
                     )}
                     {item.icon}
                     <Typography
+                      noWrap
                       sx={{
-                        fontSize: '0.62rem',
+                        fontSize: '0.64rem',
                         fontWeight: isSelected ? 700 : 500,
-                        mt: 0.3,
-                        lineHeight: 1,
-                        letterSpacing: '-0.2px',
-                        color: isSelected ? '#FFFFFF' : 'rgba(209, 184, 255, 0.8)',
+                        mt: 0.4,
+                        lineHeight: 1.1,
+                        maxWidth: '100%',
+                        color: isSelected ? '#FFFFFF' : 'rgba(209, 184, 255, 0.85)',
                       }}
                     >
                       {item.label}

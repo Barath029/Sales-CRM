@@ -64,5 +64,7 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
 }
 
 export function generateToken(payload: object): string {
-  return jwt.sign(payload, config.jwtSecret, { expiresIn: '7d' });
+  return jwt.sign(payload, config.jwtSecret, {
+    expiresIn: config.jwtExpiresIn as jwt.SignOptions['expiresIn'],
+  });
 }

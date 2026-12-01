@@ -10,7 +10,7 @@ import { ContactDetailPage } from './modules/contacts/ContactDetailPage';
 import { CompaniesPage } from './modules/companies/CompaniesPage';
 import { CompanyDetailPage } from './modules/companies/CompanyDetailPage';
 import { DealsPage } from './modules/deals/DealsPage';
-import { TasksPage } from './modules/tasks/TasksPage';
+import { ActivitiesPage } from './modules/activities/ActivitiesPage';
 import { ReportsPage } from './modules/reports/ReportsPage';
 import { SegmentsPage } from './modules/segments/SegmentsPage';
 import { WorkspaceSettingsPage } from './modules/settings/WorkspaceSettingsPage';
@@ -40,7 +40,8 @@ export const App: React.FC = () => {
         <Route path="/companies" element={<CompaniesPage />} />
         <Route path="/companies/:id" element={<CompanyDetailPage />} />
         <Route path="/deals" element={<DealsPage />} />
-        <Route path="/tasks" element={<TasksPage />} />
+        <Route path="/activities" element={<ActivitiesPage />} />
+        <Route path="/tasks" element={<Navigate to="/activities" replace />} />
         <Route path="/reports" element={<ReportsPage />} />
         <Route path="/segments" element={<SegmentsPage />} />
         <Route path="/settings" element={<WorkspaceSettingsPage />} />

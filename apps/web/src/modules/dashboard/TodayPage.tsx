@@ -134,10 +134,10 @@ export const TodayPage: React.FC = () => {
           <Button
             size="small"
             variant="contained"
-            onClick={() => navigate('/tasks')}
+            onClick={() => navigate('/activities')}
             sx={{ py: 0.4, px: 1.5, fontSize: '0.78rem', bgcolor: brandColors.electricViolet }}
           >
-            View Tasks
+            View Activities
           </Button>
         </Box>
       </Box>
@@ -149,7 +149,7 @@ export const TodayPage: React.FC = () => {
             <CardContent sx={{ p: '14px 18px !important', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <Box>
                 <Typography variant="caption" sx={{ color: brandColors.royalIndigo, fontWeight: 700, fontSize: '0.68rem', letterSpacing: '0.04em' }} textTransform="uppercase">
-                  Tasks Due Today
+                  Activities Due Today
                 </Typography>
                 <Typography variant="h5" fontWeight={700} sx={{ mt: 0.2, color: brandColors.midnight, fontSize: '1.45rem' }}>
                   {tasks.length}
@@ -317,10 +317,10 @@ export const TodayPage: React.FC = () => {
         <Grid item xs={12} md={6}>
           <Card sx={{ border: '1px solid #ECE4F7', height: '100%' }}>
             <CardHeader
-              title="Today's Priority Tasks"
+              title="Today's Priority Activities"
               titleTypographyProps={{ variant: 'subtitle2', fontWeight: 700, color: brandColors.midnight, fontSize: '0.88rem' }}
               action={
-                <Button size="small" endIcon={<ArrowRightIcon fontSize="small" />} onClick={() => navigate('/tasks')} sx={{ fontSize: '0.75rem', color: brandColors.electricViolet }}>
+                <Button size="small" endIcon={<ArrowRightIcon fontSize="small" />} onClick={() => navigate('/activities')} sx={{ fontSize: '0.75rem', color: brandColors.electricViolet }}>
                   View All
                 </Button>
               }

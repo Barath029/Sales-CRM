@@ -265,7 +265,7 @@ export const BulkImportDialog: React.FC<BulkImportDialogProps> = ({
 
   // Reset / Clean all workspace records
   const handleCleanWorkspace = async (target: string) => {
-    if (!window.confirm(`Are you sure you want to clean and wipe ${target === 'all' ? 'ALL records (Deals, Contacts, Companies, Tasks)' : target}? This keeps your database pristine.`)) {
+    if (!window.confirm(`Are you sure you want to clean and wipe ${target === 'all' ? 'ALL records (Deals, Contacts, Companies, Activities)' : target}? This keeps your database pristine.`)) {
       return;
     }
 
@@ -536,7 +536,7 @@ export const BulkImportDialog: React.FC<BulkImportDialogProps> = ({
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', p: 1.5, border: '1px solid #ECE4F7', borderRadius: 2 }}>
                 <Box>
                   <Typography variant="body2" fontWeight={600} color={brandColors.midnight}>
-                    Wipe Everything (Deals, Contacts, Companies, Tasks)
+                    Wipe Everything (Deals, Contacts, Companies, Activities)
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
                     Completely resets your CRM workspace to a pristine zero-state
