@@ -28,6 +28,7 @@ import { PersonAdd as PersonAddIcon } from '@mui/icons-material';
 import api from '../../core/api/client';
 import { useAuth } from '../../core/auth/AuthContext';
 import { brandColors } from '../../core/theme/theme';
+import { CurrencySelect } from '../../shared/components/CurrencySelect';
 
 interface Member {
   id: string;
@@ -36,8 +37,6 @@ interface Member {
   role: string;
   status: string;
 }
-
-const CURRENCIES = ['USD', 'EUR', 'GBP', 'INR', 'AUD', 'CAD', 'SGD'];
 
 export const WorkspaceSettingsPage: React.FC = () => {
   const { workspace, role, updateWorkspaceState } = useAuth();
@@ -145,7 +144,7 @@ export const WorkspaceSettingsPage: React.FC = () => {
         <CardContent sx={{ p: 3 }}>
           <Box component="form" onSubmit={handleSaveSettings} sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
             <Grid container spacing={2}>
-              <Grid item xs={12} sm={6}>
+              <Grid item xs={12} sm={4}>
                 <TextField
                   label="Workspace Name"
                   fullWidth
@@ -155,22 +154,13 @@ export const WorkspaceSettingsPage: React.FC = () => {
                   disabled={role !== 'admin'}
                 />
               </Grid>
-              <Grid item xs={12} sm={3}>
-                <TextField
-                  select
+              <Grid item xs={12} sm={5}>
+                <CurrencySelect
                   label="Default Currency"
-                  fullWidth
-                  size="small"
                   value={currency}
                   onChange={(e) => setCurrency(e.target.value)}
                   disabled={role !== 'admin'}
-                >
-                  {CURRENCIES.map((c) => (
-                    <MenuItem key={c} value={c}>
-                      {c}
-                    </MenuItem>
-                  ))}
-                </TextField>
+                />
               </Grid>
               <Grid item xs={12} sm={3}>
                 <TextField

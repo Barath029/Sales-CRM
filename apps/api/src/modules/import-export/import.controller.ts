@@ -70,16 +70,77 @@ export async function bulkImport(req: Request, res: Response) {
     const duplicateStrategy = options.duplicateStrategy || 'skip';
     const autoLink = options.autoLink !== false;
 
+    let aborted = false;
+    req.on('close', () => {
+      if (!res.writableFinished) {
+        aborted = true;
+      }
+    });
+    const ensureNotAborted = () => {
+      if (aborted) throw new Error('IMPORT_ABORTED');
+    };
+
+    const batchInsert = async (
+      client: any,
+      table: string,
+      columns: string[],
+      rows: any[][]
+    ) => {
+      const CHUNK = 100;
+      for (let offset = 0; offset < rows.length; offset += CHUNK) {
+        ensureNotAborted();
+        const slice = rows.slice(offset, offset + CHUNK);
+        const params: any[] = [];
+        const placeholders = slice
+          .map((row) => {
+            const rowPlaceholders = row.map((val) => {
+              params.push(val);
+              return `$${params.length}`;
+            });
+            return `(${rowPlaceholders.join(', ')})`;
+          })
+          .join(', ');
+        await client.query(
+          `INSERT INTO ${table} (${columns.join(', ')}) VALUES ${placeholders}`,
+          params
+        );
+      }
+    };
+
     let successCount = 0;
     let updatedCount = 0;
     let skippedCount = 0;
     const errors: Array<{ index: number; reason: string }> = [];
 
     await withTransaction(async (client) => {
+      // Preload existing companies for O(1) lookups (avoids per-row round-trips)
+      const compRows = await client.query(
+        `SELECT id, lower(name) AS name, lower(domain) AS domain FROM companies WHERE workspace_id = $1`,
+        [workspaceId]
+      );
+      const companyByName = new Map<string, string>();
+      const companyByDomain = new Map<string, string>();
+      for (const c of compRows.rows) {
+        if (c.name) companyByName.set(c.name, c.id);
+        if (c.domain) companyByDomain.set(c.domain, c.id);
+      }
+
       if (entityType === 'contacts') {
-        const companyCache = new Map<string, string>();
+        const contactRows = await client.query(
+          `SELECT id, lower(email) AS email, phone FROM contacts WHERE workspace_id = $1`,
+          [workspaceId]
+        );
+        const contactByEmail = new Map<string, string>();
+        const contactByPhone = new Map<string, string>();
+        for (const ct of contactRows.rows) {
+          if (ct.email) contactByEmail.set(ct.email, ct.id);
+          if (ct.phone) contactByPhone.set(ct.phone, ct.id);
+        }
+
+        const newContactsToInsert: any[][] = [];
 
         for (let i = 0; i < records.length; i++) {
+          ensureNotAborted();
           const item = normalizeRow(records[i]);
 
           if (!item.firstName && !item.name && !item.email && !item.phone) {
@@ -92,17 +153,9 @@ export async function bulkImport(req: Request, res: Response) {
 
           let existingId: string | null = null;
           if (email) {
-            const ex = await client.query(
-              `SELECT id FROM contacts WHERE workspace_id = $1 AND lower(email) = $2 LIMIT 1`,
-              [workspaceId, email]
-            );
-            existingId = ex.rows[0]?.id || null;
+            existingId = contactByEmail.get(email) || null;
           } else if (phone) {
-            const ex = await client.query(
-              `SELECT id FROM contacts WHERE workspace_id = $1 AND phone = $2 LIMIT 1`,
-              [workspaceId, phone]
-            );
-            existingId = ex.rows[0]?.id || null;
+            existingId = contactByPhone.get(phone) || null;
           }
 
           if (existingId) {
@@ -137,36 +190,25 @@ export async function bulkImport(req: Request, res: Response) {
           let linkedCompanyId: string | null = item.companyId || null;
           if (!linkedCompanyId && (item.companyName || email)) {
             const domain = email && email.includes('@') ? email.split('@')[1] : null;
-            const validDomain = domain && !GENERIC_DOMAINS.has(domain) ? domain : null;
+            const validDomain = domain && !GENERIC_DOMAINS.has(domain) ? domain.toLowerCase() : null;
             const compName = item.companyName ? String(item.companyName).trim() : null;
-            const cacheKey = `${compName?.toLowerCase() || ''}|${validDomain || ''}`;
 
-            if (companyCache.has(cacheKey)) {
-              linkedCompanyId = companyCache.get(cacheKey)!;
-            } else {
-              const compMatch = await client.query(
-                `SELECT id FROM companies
-                 WHERE workspace_id = $1
-                   AND (($2::text IS NOT NULL AND lower(name) = lower($2))
-                     OR ($3::text IS NOT NULL AND lower(domain) = lower($3)))
-                 LIMIT 1`,
-                [workspaceId, compName, validDomain]
+            linkedCompanyId =
+              (compName ? companyByName.get(compName.toLowerCase()) : undefined) ||
+              (validDomain ? companyByDomain.get(validDomain) : undefined) ||
+              null;
+
+            if (!linkedCompanyId && compName && autoLink) {
+              const newComp = await client.query(
+                `INSERT INTO companies (workspace_id, name, domain, owner_id)
+                 VALUES ($1, $2, $3, $4)
+                 RETURNING id`,
+                [workspaceId, compName, validDomain, userId]
               );
-
-              if (compMatch.rows[0]) {
-                linkedCompanyId = compMatch.rows[0].id;
-              } else if (compName && autoLink) {
-                const newComp = await client.query(
-                  `INSERT INTO companies (workspace_id, name, domain, owner_id)
-                   VALUES ($1, $2, $3, $4)
-                   RETURNING id`,
-                  [workspaceId, compName, validDomain, userId]
-                );
-                linkedCompanyId = newComp.rows[0].id;
-              }
-
+              linkedCompanyId = newComp.rows[0].id;
               if (linkedCompanyId) {
-                companyCache.set(cacheKey, linkedCompanyId);
+                companyByName.set(compName.toLowerCase(), linkedCompanyId);
+                if (validDomain) companyByDomain.set(validDomain, linkedCompanyId);
               }
             }
           }
@@ -184,27 +226,47 @@ export async function bulkImport(req: Request, res: Response) {
 
           const tags = Array.isArray(item.tags) ? item.tags : item.tags ? [String(item.tags)] : ['Bulk Import'];
 
-          await client.query(
-            `INSERT INTO contacts (workspace_id, first_name, last_name, email, phone, job_title, company_id, owner_id, lifecycle_stage, source, tags)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-            [
-              workspaceId,
-              firstName,
-              lastName,
-              email,
-              phone,
-              item.jobTitle ? String(item.jobTitle).trim() : 'Executive',
-              linkedCompanyId,
-              item.ownerId || userId,
-              normalizeLifecycleStage(item.lifecycleStage),
-              item.source ? String(item.source).trim() : 'Import',
-              tags,
-            ]
-          );
+          newContactsToInsert.push([
+            workspaceId,
+            firstName,
+            lastName,
+            email,
+            phone,
+            item.jobTitle ? String(item.jobTitle).trim() : 'Executive',
+            linkedCompanyId,
+            item.ownerId || userId,
+            normalizeLifecycleStage(item.lifecycleStage),
+            item.source ? String(item.source).trim() : 'Import',
+            tags,
+          ]);
           successCount++;
         }
+
+        if (newContactsToInsert.length > 0) {
+          await batchInsert(
+            client,
+            'contacts',
+            [
+              'workspace_id',
+              'first_name',
+              'last_name',
+              'email',
+              'phone',
+              'job_title',
+              'company_id',
+              'owner_id',
+              'lifecycle_stage',
+              'source',
+              'tags',
+            ],
+            newContactsToInsert
+          );
+        }
       } else if (entityType === 'companies') {
+        const newCompaniesToInsert: any[][] = [];
+
         for (let i = 0; i < records.length; i++) {
+          ensureNotAborted();
           const item = normalizeRow(records[i]);
           const companyName = item.companyName || item.name;
           if (!companyName) {
@@ -217,15 +279,12 @@ export async function bulkImport(req: Request, res: Response) {
             ? String(item.domain).trim().toLowerCase().replace(/^https?:\/\//, '')
             : null;
 
-          const ex = await client.query(
-            `SELECT id FROM companies
-             WHERE workspace_id = $1
-               AND (lower(name) = lower($2) OR ($3::text IS NOT NULL AND lower(domain) = lower($3)))
-             LIMIT 1`,
-            [workspaceId, cleanName, domain]
-          );
+          const existingId =
+            companyByName.get(cleanName.toLowerCase()) ||
+            (domain ? companyByDomain.get(domain) : undefined) ||
+            null;
 
-          if (ex.rows[0]) {
+          if (existingId) {
             if (duplicateStrategy === 'skip') {
               skippedCount++;
               continue;
@@ -248,7 +307,7 @@ export async function bulkImport(req: Request, res: Response) {
                   item.annualRevenue !== undefined
                     ? Number(String(item.annualRevenue).replace(/[^0-9.-]/g, '')) || 0
                     : null,
-                  ex.rows[0].id,
+                  existingId,
                 ]
               );
               updatedCount++;
@@ -257,24 +316,41 @@ export async function bulkImport(req: Request, res: Response) {
           }
 
           const tags = Array.isArray(item.tags) ? item.tags : item.tags ? [String(item.tags)] : ['Bulk Import'];
-          await client.query(
-            `INSERT INTO companies (workspace_id, name, domain, industry, size, phone, city, country, annual_revenue, owner_id, tags)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-            [
-              workspaceId,
-              cleanName,
-              domain,
-              item.industry || 'Technology',
-              item.size || '10-50',
-              item.phone || null,
-              item.city || 'Bangalore',
-              item.country || 'India',
-              Number(String(item.annualRevenue ?? 0).replace(/[^0-9.-]/g, '')) || 0,
-              item.ownerId || userId,
-              tags,
-            ]
-          );
+          newCompaniesToInsert.push([
+            workspaceId,
+            cleanName,
+            domain,
+            item.industry || 'Technology',
+            item.size || '10-50',
+            item.phone || null,
+            item.city || 'Bangalore',
+            item.country || 'India',
+            Number(String(item.annualRevenue ?? 0).replace(/[^0-9.-]/g, '')) || 0,
+            item.ownerId || userId,
+            tags,
+          ]);
           successCount++;
+        }
+
+        if (newCompaniesToInsert.length > 0) {
+          await batchInsert(
+            client,
+            'companies',
+            [
+              'workspace_id',
+              'name',
+              'domain',
+              'industry',
+              'size',
+              'phone',
+              'city',
+              'country',
+              'annual_revenue',
+              'owner_id',
+              'tags',
+            ],
+            newCompaniesToInsert
+          );
         }
       } else if (entityType === 'deals') {
         const stageProbabilities: Record<string, number> = {
@@ -286,8 +362,10 @@ export async function bulkImport(req: Request, res: Response) {
           won: 100,
           lost: 0,
         };
+        const newDealsToInsert: any[][] = [];
 
         for (let i = 0; i < records.length; i++) {
+          ensureNotAborted();
           const item = normalizeRow(records[i]);
           if (!item.name) {
             errors.push({ index: i, reason: 'Deal Name is required' });
@@ -299,18 +377,14 @@ export async function bulkImport(req: Request, res: Response) {
 
           if (!companyId && item.companyName) {
             const compName = String(item.companyName).trim();
-            const compRes = await client.query(
-              `SELECT id FROM companies WHERE workspace_id = $1 AND lower(name) = lower($2) LIMIT 1`,
-              [workspaceId, compName]
-            );
-            if (compRes.rows[0]) {
-              companyId = compRes.rows[0].id;
-            } else if (autoLink) {
+            companyId = companyByName.get(compName.toLowerCase()) || null;
+            if (!companyId && autoLink) {
               const created = await client.query(
                 `INSERT INTO companies (workspace_id, name, owner_id) VALUES ($1, $2, $3) RETURNING id`,
                 [workspaceId, compName, userId]
               );
               companyId = created.rows[0].id;
+              if (companyId) companyByName.set(compName.toLowerCase(), companyId);
             }
           }
 
@@ -322,30 +396,50 @@ export async function bulkImport(req: Request, res: Response) {
             : new Date(Date.now() + 30 * 24 * 3600 * 1000);
           const tags = Array.isArray(item.tags) ? item.tags : item.tags ? [String(item.tags)] : ['Bulk Import'];
 
-          await client.query(
-            `INSERT INTO deals (workspace_id, name, amount, currency, stage_id, probability, company_id, contact_id, owner_id, expected_close, source, tags)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-            [
-              workspaceId,
-              String(item.name).trim(),
-              numericAmount,
-              item.currency || 'INR',
-              stageId,
-              probability,
-              companyId,
-              item.contactId || null,
-              item.ownerId || userId,
-              expectedClose,
-              item.source || 'Bulk Import',
-              tags,
-            ]
-          );
+          newDealsToInsert.push([
+            workspaceId,
+            String(item.name).trim(),
+            numericAmount,
+            item.currency || 'INR',
+            stageId,
+            probability,
+            companyId,
+            item.contactId || null,
+            item.ownerId || userId,
+            expectedClose,
+            item.source || 'Bulk Import',
+            tags,
+          ]);
           successCount++;
+        }
+
+        if (newDealsToInsert.length > 0) {
+          await batchInsert(
+            client,
+            'deals',
+            [
+              'workspace_id',
+              'name',
+              'amount',
+              'currency',
+              'stage_id',
+              'probability',
+              'company_id',
+              'contact_id',
+              'owner_id',
+              'expected_close',
+              'source',
+              'tags',
+            ],
+            newDealsToInsert
+          );
         }
       } else {
         throw new Error('Unsupported entityType. Must be contacts, companies, or deals');
       }
     });
+
+    if (aborted) return;
 
     res.json({
       success: true,
@@ -358,6 +452,9 @@ export async function bulkImport(req: Request, res: Response) {
       errors: errors.slice(0, 20),
     });
   } catch (err: any) {
+    if (err?.message === 'IMPORT_ABORTED') {
+      return;
+    }
     console.error('Bulk import error:', err);
     res.status(500).json({ error: err.message || 'Bulk import failed' });
   }

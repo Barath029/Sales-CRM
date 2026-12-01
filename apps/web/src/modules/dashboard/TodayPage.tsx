@@ -33,6 +33,7 @@ import {
 } from '@mui/icons-material';
 import { useAuth } from '../../core/auth/AuthContext';
 import { useNavigate } from 'react-router-dom';
+import { formatCurrency as formatCurrencyValue } from '../../core/utils/currency';
 import { brandColors } from '../../core/theme/theme';
 import api from '../../core/api/client';
 
@@ -109,10 +110,7 @@ export const TodayPage: React.FC = () => {
     loadOverview();
   }, [allCompleted]);
 
-  const formatCurrency = (val: number) => {
-    const symbol = workspace?.currency === 'INR' ? '₹' : '$';
-    return `${symbol} ${Number(val || 0).toLocaleString()}`;
-  };
+  const formatCurrency = (val: number) => formatCurrencyValue(val, workspace?.currency);
 
   return (
     <Box sx={{ maxWidth: 1200, mx: 'auto' }}>

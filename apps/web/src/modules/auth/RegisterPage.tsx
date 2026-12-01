@@ -9,21 +9,13 @@ import {
   Alert,
   Link,
   CircularProgress,
-  MenuItem,
   Grid,
 } from '@mui/material';
 import { useNavigate, Link as RouterLink } from 'react-router-dom';
 import api from '../../core/api/client';
 import { useAuth } from '../../core/auth/AuthContext';
 import { brandColors } from '../../core/theme/theme';
-
-const CURRENCIES = [
-  { code: 'INR', symbol: '₹' },
-  { code: 'USD', symbol: '$' },
-  { code: 'EUR', symbol: '€' },
-  { code: 'GBP', symbol: '£' },
-  { code: 'AUD', symbol: 'A$' },
-];
+import { CurrencySelect } from '../../shared/components/CurrencySelect';
 
 export const RegisterPage: React.FC = () => {
   const navigate = useNavigate();
@@ -179,20 +171,11 @@ export const RegisterPage: React.FC = () => {
                 <Typography variant="caption" sx={{ fontWeight: 600, color: brandColors.midnight, mb: 0.8, display: 'block' }}>
                   Default Currency
                 </Typography>
-                <TextField
-                  select
+                <CurrencySelect
                   name="currency"
-                  fullWidth
-                  size="small"
                   value={formData.currency}
                   onChange={handleChange}
-                >
-                  {CURRENCIES.map((c) => (
-                    <MenuItem key={c.code} value={c.code}>
-                      {c.code} ({c.symbol})
-                    </MenuItem>
-                  ))}
-                </TextField>
+                />
               </Grid>
               <Grid item xs={12} sm={6}>
                 <Typography variant="caption" sx={{ fontWeight: 600, color: brandColors.midnight, mb: 0.8, display: 'block' }}>

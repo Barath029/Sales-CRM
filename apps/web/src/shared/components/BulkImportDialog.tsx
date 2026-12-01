@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import {
   Dialog,
@@ -58,12 +58,38 @@ export const BulkImportDialog: React.FC<BulkImportDialogProps> = ({
   const [progress, setProgress] = useState(0);
   const [importResult, setImportResult] = useState<any>(null);
   const [errorMessage, setErrorMessage] = useState('');
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  const cancelOngoingImport = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    setIsProcessing(false);
+    setProgress(0);
+  };
+
+  const handleClose = () => {
+    cancelOngoingImport();
+    onClose();
+  };
 
   useEffect(() => {
     if (open) {
       setEntityType(defaultEntity);
+    } else {
+      cancelOngoingImport();
     }
   }, [open, defaultEntity]);
+
+  useEffect(() => {
+    return () => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+    };
+  }, []);
 
   // Handle CSV / Excel file selection and parsing
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -166,30 +192,45 @@ export const BulkImportDialog: React.FC<BulkImportDialogProps> = ({
       return;
     }
 
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setIsProcessing(true);
     setProgress(30);
     setErrorMessage('');
     setImportResult(null);
 
     try {
-      const res = await api.post('/import/bulk', {
-        entityType,
-        records: dataToImport,
-        options: {
-          duplicateStrategy,
-          autoLink: true,
+      const res = await api.post(
+        '/import/bulk',
+        {
+          entityType,
+          records: dataToImport,
+          options: {
+            duplicateStrategy,
+            autoLink: true,
+          },
         },
-      });
+        { signal: controller.signal }
+      );
 
+      if (controller.signal.aborted) return;
       setProgress(100);
       setImportResult(res.data);
       window.dispatchEvent(new CustomEvent('crm:data-imported', { detail: { entityType } }));
       if (onImportSuccess) onImportSuccess();
     } catch (err: any) {
+      if (controller.signal.aborted || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
+        return;
+      }
       console.error('Import failed:', err);
       setErrorMessage(err.response?.data?.error || err.message || 'Bulk import failed. Please check file format.');
     } finally {
-      setIsProcessing(false);
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+        setIsProcessing(false);
+      }
     }
   };
 
@@ -243,7 +284,7 @@ export const BulkImportDialog: React.FC<BulkImportDialogProps> = ({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open={open} onClose={handleClose} maxWidth="md" fullWidth>
       <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', pb: 1 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <UploadIcon sx={{ color: brandColors.electricViolet }} />
@@ -251,7 +292,7 @@ export const BulkImportDialog: React.FC<BulkImportDialogProps> = ({
             Data Import & Management
           </Typography>
         </Box>
-        <IconButton size="small" onClick={onClose}>
+        <IconButton size="small" onClick={handleClose}>
           <CloseIcon fontSize="small" />
         </IconButton>
       </DialogTitle>
@@ -529,8 +570,8 @@ export const BulkImportDialog: React.FC<BulkImportDialogProps> = ({
       </DialogContent>
 
       <DialogActions sx={{ px: 3, py: 2, borderTop: '1px solid #ECE4F7' }}>
-        <Button onClick={onClose} sx={{ color: 'text.secondary', textTransform: 'none' }}>
-          Close
+        <Button onClick={handleClose} sx={{ color: 'text.secondary', textTransform: 'none' }}>
+          {isProcessing ? 'Cancel & Close' : 'Close'}
         </Button>
         {activeTab === 0 && (
           <Button

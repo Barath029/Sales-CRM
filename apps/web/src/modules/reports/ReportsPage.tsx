@@ -32,6 +32,7 @@ import {
 import api from '../../core/api/client';
 import { brandColors } from '../../core/theme/theme';
 import { useAuth } from '../../core/auth/AuthContext';
+import { formatCurrency as formatCurrencyValue } from '../../core/utils/currency';
 
 export const ReportsPage: React.FC = () => {
   const { workspace } = useAuth();
@@ -56,10 +57,7 @@ export const ReportsPage: React.FC = () => {
     }
   };
 
-  const formatCurrency = (val: number) => {
-    const symbol = workspace?.currency === 'INR' ? '₹' : '$';
-    return `${symbol} ${Number(val || 0).toLocaleString()}`;
-  };
+  const formatCurrency = (val: number) => formatCurrencyValue(val, workspace?.currency);
 
   if (loading) {
     return (
