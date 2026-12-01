@@ -1,7 +1,6 @@
 import { Request, Response } from 'express';
-import { Deal } from './deal.model.js';
-import { Workspace } from '../workspaces/workspace.model.js';
-import { Pipeline, DEFAULT_PIPELINE_STAGES } from './pipeline.model.js';
+import { query } from '../../core/db.js';
+import { DEFAULT_PIPELINE_STAGES } from './pipeline.model.js';
 
 const STAGE_PROBABILITIES: Record<string, number> = {
   new: 10,
@@ -13,19 +12,34 @@ const STAGE_PROBABILITIES: Record<string, number> = {
   lost: 0,
 };
 
+function formatPipeline(p: any) {
+  return {
+    id: p.id,
+    _id: p.id,
+    workspaceId: p.workspace_id,
+    name: p.name,
+    isDefault: p.is_default,
+    stages: p.stages || [],
+    createdAt: p.created_at,
+    updatedAt: p.updated_at,
+  };
+}
+
 export async function listPipelines(req: Request, res: Response): Promise<void> {
   try {
-    let pipelines = await Pipeline.find({ workspaceId: req.workspaceId }).sort({ isDefault: -1, createdAt: 1 });
-    if (pipelines.length === 0) {
-      const defaultPipeline = await Pipeline.create({
-        workspaceId: req.workspaceId,
-        name: 'Sales Pipeline',
-        isDefault: true,
-        stages: DEFAULT_PIPELINE_STAGES,
-      });
-      pipelines = [defaultPipeline];
+    let pRes = await query(
+      `SELECT * FROM pipelines WHERE workspace_id = $1 ORDER BY is_default DESC, created_at ASC`,
+      [req.workspaceId]
+    );
+    if (!pRes.rowCount || pRes.rowCount === 0) {
+      pRes = await query(
+        `INSERT INTO pipelines (workspace_id, name, is_default, stages)
+         VALUES ($1, 'Sales Pipeline', true, $2::jsonb)
+         RETURNING *`,
+        [req.workspaceId, JSON.stringify(DEFAULT_PIPELINE_STAGES)]
+      );
     }
-    res.json({ pipelines });
+    res.json({ pipelines: pRes.rows.map(formatPipeline) });
   } catch (err) {
     res.status(500).json({ error: 'Failed to retrieve pipelines' });
   }
@@ -39,39 +53,94 @@ export async function createPipeline(req: Request, res: Response): Promise<void>
       return;
     }
 
-    if (isDefault) {
-      await Pipeline.updateMany({ workspaceId: req.workspaceId }, { isDefault: false });
+    const cleanName = String(name).trim();
+    const existingRes = await query(
+      `SELECT * FROM pipelines WHERE workspace_id = $1 AND lower(name) = lower($2) LIMIT 1`,
+      [req.workspaceId, cleanName]
+    );
+
+    if (existingRes.rows[0]) {
+      res.status(409).json({
+        error: `Pipeline "${cleanName}" already exists in this workspace.`,
+        pipeline: formatPipeline(existingRes.rows[0]),
+        alreadyExists: true,
+      });
+      return;
     }
 
-    const pipeline = await Pipeline.create({
-      workspaceId: req.workspaceId,
-      name,
-      isDefault: isDefault ?? false,
-      stages: stages.map((s, idx) => ({
-        id: s.id || `stage_${idx + 1}`,
-        name: s.name,
-        position: idx + 1,
-        probability: s.probability ?? 50,
-        type: s.type || (s.name.toLowerCase().includes('won') ? 'won' : s.name.toLowerCase().includes('lost') ? 'lost' : 'open'),
-      })),
-    });
+    if (isDefault) {
+      await query(`UPDATE pipelines SET is_default = false WHERE workspace_id = $1`, [req.workspaceId]);
+    }
 
-    res.status(201).json({ pipeline });
+    const mappedStages = stages.map((s: any, idx: number) => ({
+      id: s.id || `stage_${idx + 1}`,
+      name: s.name,
+      position: idx + 1,
+      probability: s.probability ?? 50,
+      type:
+        s.type ||
+        (s.name.toLowerCase().includes('won') ? 'won' : s.name.toLowerCase().includes('lost') ? 'lost' : 'open'),
+    }));
+
+    const inserted = await query(
+      `INSERT INTO pipelines (workspace_id, name, is_default, stages)
+       VALUES ($1, $2, $3, $4::jsonb)
+       RETURNING *`,
+      [req.workspaceId, cleanName, isDefault ?? false, JSON.stringify(mappedStages)]
+    );
+
+    res.status(201).json({ pipeline: formatPipeline(inserted.rows[0]), alreadyExists: false });
   } catch (err) {
     res.status(500).json({ error: 'Failed to create pipeline' });
+  }
+}
+
+export async function deletePipeline(req: Request, res: Response): Promise<void> {
+  try {
+    const { id } = req.params;
+    const countRes = await query(
+      `SELECT COUNT(*)::int AS count FROM pipelines WHERE workspace_id = $1`,
+      [req.workspaceId]
+    );
+    if ((countRes.rows[0]?.count || 0) <= 1) {
+      res.status(400).json({ error: 'Cannot delete the last remaining pipeline' });
+      return;
+    }
+
+    const deleted = await query(
+      `DELETE FROM pipelines WHERE id = $1 AND workspace_id = $2 RETURNING *`,
+      [id, req.workspaceId]
+    );
+    if (!deleted.rowCount || deleted.rowCount === 0) {
+      res.status(404).json({ error: 'Pipeline not found' });
+      return;
+    }
+
+    if (deleted.rows[0].is_default) {
+      await query(
+        `UPDATE pipelines SET is_default = true, updated_at = NOW()
+         WHERE id = (SELECT id FROM pipelines WHERE workspace_id = $1 ORDER BY created_at ASC LIMIT 1)`,
+        [req.workspaceId]
+      );
+    }
+
+    res.json({ message: 'Pipeline deleted successfully', deletedId: id });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to delete pipeline' });
   }
 }
 
 export async function setDefaultPipeline(req: Request, res: Response): Promise<void> {
   try {
     const { id } = req.params;
-    await Pipeline.updateMany({ workspaceId: req.workspaceId }, { isDefault: false });
-    const pipeline = await Pipeline.findOneAndUpdate(
-      { _id: id, workspaceId: req.workspaceId },
-      { isDefault: true },
-      { new: true }
+    await query(`UPDATE pipelines SET is_default = false WHERE workspace_id = $1`, [req.workspaceId]);
+    const updated = await query(
+      `UPDATE pipelines SET is_default = true, updated_at = NOW()
+       WHERE id = $1 AND workspace_id = $2
+       RETURNING *`,
+      [id, req.workspaceId]
     );
-    res.json({ pipeline });
+    res.json({ pipeline: updated.rows[0] ? formatPipeline(updated.rows[0]) : null });
   } catch (err) {
     res.status(500).json({ error: 'Failed to set default pipeline' });
   }
@@ -79,39 +148,49 @@ export async function setDefaultPipeline(req: Request, res: Response): Promise<v
 
 export async function listDeals(req: Request, res: Response): Promise<void> {
   try {
-    const deals = await Deal.find({ workspaceId: req.workspaceId })
-      .populate('companyId', 'name domain')
-      .populate('contactId', 'firstName lastName email phone')
-      .populate('ownerId', 'name email photoUrl')
-      .sort({ createdAt: -1 })
-      .lean();
+    const rowsRes = await query(
+      `SELECT d.*,
+              co.name AS company_name,
+              ct.first_name AS contact_first_name, ct.last_name AS contact_last_name,
+              u.name AS owner_name
+       FROM deals d
+       LEFT JOIN companies co ON co.id = d.company_id
+       LEFT JOIN contacts ct ON ct.id = d.contact_id
+       LEFT JOIN users u ON u.id = d.owner_id
+       WHERE d.workspace_id = $1
+       ORDER BY d.created_at DESC`,
+      [req.workspaceId]
+    );
 
-    const formatted = deals.map(d => ({
-      id: d._id,
+    const formatted = rowsRes.rows.map((d) => ({
+      id: d.id,
       name: d.name,
-      amount: d.amount,
+      amount: Number(d.amount || 0),
       currency: d.currency,
-      stageId: d.stageId,
+      stageId: d.stage_id,
       probability: d.probability,
-      expectedClose: d.expectedClose,
-      closedAt: d.closedAt,
-      lostReason: d.lostReason,
-      lastActivityAt: d.lastActivityAt,
-      companyId: (d.companyId as any)?._id,
-      companyName: (d.companyId as any)?.name,
-      contactId: (d.contactId as any)?._id,
-      contactName: d.contactId ? `${(d.contactId as any).firstName} ${(d.contactId as any).lastName}`.trim() : undefined,
-      ownerId: (d.ownerId as any)?._id,
-      ownerName: (d.ownerId as any)?.name || 'Unassigned',
-      isRotting: d.lastActivityAt ? (Date.now() - new Date(d.lastActivityAt).getTime()) > 7 * 24 * 3600 * 1000 : false,
-      createdAt: d.createdAt,
+      expectedClose: d.expected_close,
+      closedAt: d.closed_at,
+      lostReason: d.lost_reason,
+      lastActivityAt: d.last_activity_at,
+      companyId: d.company_id,
+      companyName: d.company_name,
+      contactId: d.contact_id,
+      contactName: d.contact_first_name
+        ? `${d.contact_first_name} ${d.contact_last_name || ''}`.trim()
+        : undefined,
+      ownerId: d.owner_id,
+      ownerName: d.owner_name || 'Unassigned',
+      isRotting: d.last_activity_at
+        ? Date.now() - new Date(d.last_activity_at).getTime() > 7 * 24 * 3600 * 1000
+        : false,
+      createdAt: d.created_at,
     }));
 
-    // Summary calculations
-    const openDeals = formatted.filter(d => d.stageId !== 'won' && d.stageId !== 'lost');
-    const totalPipelineValue = openDeals.reduce((sum, d) => sum + (d.amount || 0), 0);
-    const weightedForecast = openDeals.reduce((sum, d) => sum + ((d.amount || 0) * (d.probability || 0) / 100), 0);
-    const wonValue = formatted.filter(d => d.stageId === 'won').reduce((sum, d) => sum + (d.amount || 0), 0);
+    const openDeals = formatted.filter((d) => d.stageId !== 'won' && d.stageId !== 'lost');
+    const totalPipelineValue = openDeals.reduce((sum, d) => sum + d.amount, 0);
+    const weightedForecast = openDeals.reduce((sum, d) => sum + (d.amount * (d.probability || 0)) / 100, 0);
+    const wonValue = formatted.filter((d) => d.stageId === 'won').reduce((sum, d) => sum + d.amount, 0);
 
     res.json({
       deals: formatted,
@@ -144,45 +223,57 @@ export async function createDeal(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    const assignedOwner = ownerId || req.user!._id;
+    const assignedOwner = ownerId || req.user!.id;
     const probability = STAGE_PROBABILITIES[stage] ?? 10;
+    const closedAt = stage === 'won' || stage === 'lost' ? new Date() : null;
 
-    const deal = await Deal.create({
-      workspaceId: req.workspaceId,
-      name,
-      amount: Number(amount),
-      currency: currency || 'INR',
-      stageId: stage,
-      probability,
-      companyId: companyId ? (companyId as any) : undefined,
-      contactId: contactId ? (contactId as any) : undefined,
-      ownerId: assignedOwner,
-      expectedClose: expectedClose ? new Date(expectedClose) : undefined,
-      closedAt: stage === 'won' || stage === 'lost' ? new Date() : undefined,
-      lostReason,
-      lastActivityAt: new Date(),
-    });
+    const inserted = await query(
+      `INSERT INTO deals (workspace_id, name, amount, currency, stage_id, probability, company_id, contact_id, owner_id, expected_close, closed_at, lost_reason, last_activity_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW())
+       RETURNING *`,
+      [
+        req.workspaceId,
+        name,
+        Number(amount),
+        currency || 'INR',
+        stage,
+        probability,
+        companyId || null,
+        contactId || null,
+        assignedOwner,
+        expectedClose ? new Date(expectedClose) : null,
+        closedAt,
+        lostReason || null,
+      ]
+    );
+    const deal = inserted.rows[0];
 
-    // Mark workspace onboarding step firstDealCreated
-    await Workspace.findByIdAndUpdate(req.workspaceId, {
-      'onboarding.firstDealCreated': true,
-    });
+    await query(
+      `UPDATE workspaces
+       SET onboarding = jsonb_set(onboarding, '{firstDealCreated}', 'true'::jsonb), updated_at = NOW()
+       WHERE id = $1`,
+      [req.workspaceId]
+    );
 
-    const populated = await Deal.findById(deal._id)
-      .populate('companyId', 'name')
-      .populate('contactId', 'firstName lastName')
-      .populate('ownerId', 'name');
+    const popRes = await query(
+      `SELECT co.name AS company_name, u.name AS owner_name
+       FROM deals d
+       LEFT JOIN companies co ON co.id = d.company_id
+       LEFT JOIN users u ON u.id = d.owner_id
+       WHERE d.id = $1`,
+      [deal.id]
+    );
 
     res.status(201).json({
       message: 'Deal created successfully',
       deal: {
-        id: deal._id,
+        id: deal.id,
         name: deal.name,
-        amount: deal.amount,
-        stageId: deal.stageId,
+        amount: Number(deal.amount),
+        stageId: deal.stage_id,
         probability: deal.probability,
-        companyName: (populated?.companyId as any)?.name,
-        ownerName: (populated?.ownerId as any)?.name,
+        companyName: popRes.rows[0]?.company_name,
+        ownerName: popRes.rows[0]?.owner_name,
       },
     });
   } catch (err: any) {
@@ -201,46 +292,53 @@ export async function updateDealStage(req: Request, res: Response): Promise<void
       return;
     }
 
-    // Stage gating checks from design doc:
-    // 1. Proposal Sent requires expected close date
     if (stageId === 'proposal_sent' && !expectedClose) {
-      const current = await Deal.findById(id);
-      if (!current?.expectedClose) {
+      const curRes = await query(`SELECT expected_close FROM deals WHERE id = $1 AND workspace_id = $2`, [
+        id,
+        req.workspaceId,
+      ]);
+      if (!curRes.rows[0]?.expected_close) {
         res.status(400).json({ error: 'Expected Close Date is required before moving to Proposal Sent' });
         return;
       }
     }
 
-    // 2. Lost requires lost reason
     if (stageId === 'lost' && !lostReason) {
       res.status(400).json({ error: 'Lost reason is mandatory when marking a deal as Lost' });
       return;
     }
 
     const probability = STAGE_PROBABILITIES[stageId] ?? 10;
-    const closedAt = stageId === 'won' || stageId === 'lost' ? new Date() : undefined;
+    const closedAt = stageId === 'won' || stageId === 'lost' ? new Date() : null;
 
-    const deal = await Deal.findOneAndUpdate(
-      { _id: id, workspaceId: req.workspaceId },
-      {
-        $set: {
-          stageId,
-          probability,
-          ...(lostReason && { lostReason }),
-          ...(expectedClose && { expectedClose: new Date(expectedClose) }),
-          ...(closedAt && { closedAt }),
-          lastActivityAt: new Date(),
-        },
-      },
-      { new: true }
+    const updated = await query(
+      `UPDATE deals
+       SET stage_id = $1,
+           probability = $2,
+           lost_reason = COALESCE($3, lost_reason),
+           expected_close = COALESCE($4, expected_close),
+           closed_at = COALESCE($5, closed_at),
+           last_activity_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $6 AND workspace_id = $7
+       RETURNING *`,
+      [
+        stageId,
+        probability,
+        lostReason || null,
+        expectedClose ? new Date(expectedClose) : null,
+        closedAt,
+        id,
+        req.workspaceId,
+      ]
     );
 
-    if (!deal) {
+    if (!updated.rowCount || updated.rowCount === 0) {
       res.status(404).json({ error: 'Deal not found' });
       return;
     }
 
-    res.json({ message: 'Deal stage updated', deal });
+    res.json({ message: 'Deal stage updated', deal: updated.rows[0] });
   } catch (err: any) {
     res.status(500).json({ error: 'Failed to update deal stage' });
   }
@@ -249,7 +347,7 @@ export async function updateDealStage(req: Request, res: Response): Promise<void
 export async function deleteDeal(req: Request, res: Response): Promise<void> {
   try {
     const { id } = req.params;
-    await Deal.findOneAndDelete({ _id: id, workspaceId: req.workspaceId });
+    await query(`DELETE FROM deals WHERE id = $1 AND workspace_id = $2`, [id, req.workspaceId]);
     res.json({ message: 'Deal deleted successfully' });
   } catch (err: any) {
     res.status(500).json({ error: 'Failed to delete deal' });

@@ -304,7 +304,7 @@ export const TasksPage: React.FC = () => {
       <Dialog open={logOpen} onClose={() => setLogOpen(false)} maxWidth="xs" fullWidth>
         <Box component="form" onSubmit={handleLogActivity}>
           <DialogTitle sx={{ fontWeight: 700, color: brandColors.midnight }}>Log New Activity</DialogTitle>
-          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
+          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '16px !important' }}>
             {logError && <Alert severity="error">{logError}</Alert>}
 
             <TextField

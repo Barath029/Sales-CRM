@@ -301,7 +301,7 @@ export const WorkspaceSettingsPage: React.FC = () => {
       >
         <Box component="form" onSubmit={handleInviteSubmit}>
           <DialogTitle sx={{ fontWeight: 700, color: brandColors.midnight }}>Invite Team Member</DialogTitle>
-          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2.2, pt: 1 }}>
+          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2.2, pt: '16px !important' }}>
             {inviteError && <Alert severity="error">{inviteError}</Alert>}
             <TextField
               label="Full Name"

@@ -197,7 +197,7 @@ export const SegmentsPage: React.FC = () => {
       <Dialog open={createOpen} onClose={() => setCreateOpen(false)} maxWidth="xs" fullWidth>
         <Box component="form" onSubmit={handleCreate}>
           <DialogTitle sx={{ fontWeight: 700, color: brandColors.midnight }}>Create Dynamic Segment</DialogTitle>
-          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2.2, pt: 1 }}>
+          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2.2, pt: '16px !important' }}>
             <TextField
               label="Segment Name"
               required

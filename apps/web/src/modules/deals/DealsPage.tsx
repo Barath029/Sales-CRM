@@ -48,6 +48,8 @@ import {
   AutoAwesome as TemplateIcon,
   ArrowBack as BackIcon,
   FilterAltOutlined as FunnelIcon,
+  DeleteOutline as DeleteIcon,
+  VisibilityOutlined as ViewIcon,
 } from '@mui/icons-material';
 import api from '../../core/api/client';
 import { brandColors } from '../../core/theme/theme';
@@ -81,6 +83,7 @@ export const DealsPage: React.FC = () => {
   const [industriesExpanded, setIndustriesExpanded] = useState(true);
   const [cloningLoading, setCloningLoading] = useState(false);
   const [cloningSuccessMsg, setCloningSuccessMsg] = useState('');
+  const [previewOverlayOpen, setPreviewOverlayOpen] = useState(true);
 
   // Filters & Sorting (Bigin-style)
   const [filterMode, setFilterMode] = useState<'all' | 'open' | 'won' | 'lost'>('all');
@@ -106,6 +109,10 @@ export const DealsPage: React.FC = () => {
   const [lostReason, setLostReason] = useState('');
   const [gatingCloseDate, setGatingCloseDate] = useState('');
   const [moveError, setMoveError] = useState<string | null>(null);
+
+  // Drag & drop state
+  const [draggedDealId, setDraggedDealId] = useState<string | null>(null);
+  const [dragOverStageId, setDragOverStageId] = useState<string | null>(null);
 
   useEffect(() => {
     fetchPipelines();
@@ -158,8 +165,17 @@ export const DealsPage: React.FC = () => {
     }
   };
 
-  // Cloner action: Apply & Clone template
+  // Cloner action: Apply & Clone template (blocks duplicates)
   const handleUseTemplate = async (tmpl: PipelineTemplate) => {
+    const existing = pipelines.find((p) => p.name.toLowerCase() === tmpl.name.toLowerCase());
+    if (existing) {
+      setActivePipeline(existing);
+      setTemplateMode(false);
+      setCloningSuccessMsg(`"${tmpl.name}" is already in Team Pipelines (duplicates are not allowed).`);
+      setTimeout(() => setCloningSuccessMsg(''), 4000);
+      return;
+    }
+
     setCloningLoading(true);
     try {
       const res = await api.post('/deals/pipelines', {
@@ -169,16 +185,44 @@ export const DealsPage: React.FC = () => {
       });
 
       const newPipeline = res.data.pipeline;
-      setPipelines((prev) => [newPipeline, ...prev]);
+      setPipelines((prev) => {
+        const filtered = prev.filter(
+          (p) => (p._id || p.id) !== (newPipeline._id || newPipeline.id) && p.name.toLowerCase() !== newPipeline.name.toLowerCase()
+        );
+        return [newPipeline, ...filtered];
+      });
       setActivePipeline(newPipeline);
       setTemplateMode(false);
       setCloningSuccessMsg(`Template "${tmpl.name}" successfully applied to your workspace!`);
       setTimeout(() => setCloningSuccessMsg(''), 4000);
       fetchDeals();
-    } catch (err) {
-      console.error('Failed to clone template:', err);
+    } catch (err: any) {
+      if (err.response?.status === 409 && err.response?.data?.pipeline) {
+        setActivePipeline(err.response.data.pipeline);
+        setTemplateMode(false);
+        setCloningSuccessMsg(err.response.data.error);
+        setTimeout(() => setCloningSuccessMsg(''), 4000);
+      } else {
+        console.error('Failed to clone template:', err);
+      }
     } finally {
       setCloningLoading(false);
+    }
+  };
+
+  const handleDeletePipeline = async (pipelineId: string, pipelineName?: string) => {
+    if (pipelines.length <= 1) return;
+    try {
+      await api.delete(`/deals/pipelines/${pipelineId}`);
+      const remaining = pipelines.filter((p) => (p._id || p.id) !== pipelineId);
+      setPipelines(remaining);
+      if ((activePipeline?._id || activePipeline?.id) === pipelineId && remaining.length > 0) {
+        setActivePipeline(remaining[0]);
+      }
+      setCloningSuccessMsg(`Removed pipeline "${pipelineName || 'selected'}" from workspace.`);
+      setTimeout(() => setCloningSuccessMsg(''), 4000);
+    } catch (err) {
+      console.error('Failed to delete pipeline:', err);
     }
   };
 
@@ -235,6 +279,8 @@ export const DealsPage: React.FC = () => {
   };
 
   const executeMove = async (id: string, stage: string, reason?: string, closeDate?: string) => {
+    const previousDeals = deals;
+    setDeals((prev) => prev.map((d) => (d.id === id ? { ...d, stageId: stage } : d)));
     try {
       await api.patch(`/deals/${id}/stage`, {
         stageId: stage,
@@ -244,6 +290,7 @@ export const DealsPage: React.FC = () => {
       setMoveOpen(false);
       fetchDeals();
     } catch (err: any) {
+      setDeals(previousDeals);
       setMoveError(err.response?.data?.error || 'Failed to update stage');
     }
   };
@@ -331,17 +378,18 @@ export const DealsPage: React.FC = () => {
             {/* List of active pipelines */}
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.6, mb: 2 }}>
               {pipelines.map((p) => {
-                const isActive = activePipeline?._id === p._id || (!activePipeline && p.isDefault);
+                const pId = p._id || p.id;
+                const isActive = (activePipeline?._id || activePipeline?.id) === pId || (!activePipeline && p.isDefault);
                 return (
                   <Box
-                    key={p._id}
+                    key={pId}
                     onClick={() => setActivePipeline(p)}
                     sx={{
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      px: 1.2,
-                      py: 0.7,
+                      px: 1.1,
+                      py: 0.65,
                       borderRadius: 1.5,
                       bgcolor: isActive ? brandColors.tintMist : 'transparent',
                       color: isActive ? brandColors.electricViolet : brandColors.midnight,
@@ -350,12 +398,38 @@ export const DealsPage: React.FC = () => {
                       '&:hover': {
                         bgcolor: isActive ? brandColors.tintMist : '#FAF8FD',
                       },
+                      '&:hover .pipeline-delete-btn': {
+                        opacity: 1,
+                      },
                     }}
                   >
-                    <Typography variant="body2" fontWeight={isActive ? 700 : 500} sx={{ fontSize: '0.78rem' }}>
+                    <Typography variant="body2" fontWeight={isActive ? 700 : 500} sx={{ fontSize: '0.78rem', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {p.name}
                     </Typography>
-                    {isActive && <CheckIcon sx={{ fontSize: 15 }} />}
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.2, flexShrink: 0 }}>
+                      {isActive && <CheckIcon sx={{ fontSize: 15 }} />}
+                      {pipelines.length > 1 && (
+                        <Tooltip title="Remove pipeline">
+                          <IconButton
+                            size="small"
+                            className="pipeline-delete-btn"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeletePipeline(pId, p.name);
+                            }}
+                            sx={{
+                              p: 0.25,
+                              opacity: 0.35,
+                              color: '#DC2626',
+                              transition: 'opacity 0.15s ease',
+                              '&:hover': { opacity: 1, bgcolor: '#FEE2E2' },
+                            }}
+                          >
+                            <DeleteIcon sx={{ fontSize: 14 }} />
+                          </IconButton>
+                        </Tooltip>
+                      )}
+                    </Box>
                   </Box>
                 );
               })}
@@ -452,7 +526,10 @@ export const DealsPage: React.FC = () => {
                       return (
                         <Box
                           key={t.id}
-                          onClick={() => setSelectedTemplate(t)}
+                          onClick={() => {
+                            setSelectedTemplate(t);
+                            setPreviewOverlayOpen(true);
+                          }}
                           sx={{
                             px: 1.2,
                             py: 0.5,
@@ -504,7 +581,10 @@ export const DealsPage: React.FC = () => {
                       return (
                         <Box
                           key={t.id}
-                          onClick={() => setSelectedTemplate(t)}
+                          onClick={() => {
+                            setSelectedTemplate(t);
+                            setPreviewOverlayOpen(true);
+                          }}
                           sx={{
                             px: 1.2,
                             py: 0.5,
@@ -730,25 +810,76 @@ export const DealsPage: React.FC = () => {
                 </Typography>
               </Box>
 
-              <Button
-                variant="contained"
-                size="small"
-                disabled={cloningLoading}
-                onClick={() => handleUseTemplate(selectedTemplate)}
-                sx={{
-                  bgcolor: '#10B981',
-                  '&:hover': { bgcolor: '#059669' },
-                  color: '#FFFFFF',
-                  fontWeight: 700,
-                  fontSize: '0.78rem',
-                  textTransform: 'none',
-                  px: 2,
-                  py: 0.4,
-                  borderRadius: 1.5,
-                }}
-              >
-                {cloningLoading ? <CircularProgress size={16} color="inherit" /> : 'Use this template'}
-              </Button>
+              {(() => {
+                const existingMatch = pipelines.find(
+                  (p) => p.name.toLowerCase() === selectedTemplate.name.toLowerCase()
+                );
+                return (
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <Button
+                      variant="outlined"
+                      size="small"
+                      startIcon={<ViewIcon sx={{ fontSize: 15 }} />}
+                      onClick={() => {
+                        if (existingMatch) {
+                          setActivePipeline(existingMatch);
+                          setTemplateMode(false);
+                        } else {
+                          setPreviewOverlayOpen((prev) => !prev);
+                        }
+                      }}
+                      sx={{
+                        borderColor: brandColors.pastelLilac,
+                        color: brandColors.electricViolet,
+                        fontWeight: 600,
+                        fontSize: '0.76rem',
+                        textTransform: 'none',
+                        borderRadius: 1.5,
+                      }}
+                    >
+                      {existingMatch ? 'View' : previewOverlayOpen ? 'View Stages' : 'Show Card'}
+                    </Button>
+
+                    <Button
+                      variant="contained"
+                      size="small"
+                      disabled={cloningLoading || Boolean(existingMatch)}
+                      onClick={() => handleUseTemplate(selectedTemplate)}
+                      sx={{
+                        bgcolor: existingMatch ? '#E5E7EB' : '#10B981',
+                        '&:hover': { bgcolor: existingMatch ? '#E5E7EB' : '#059669' },
+                        color: existingMatch ? '#6B7280' : '#FFFFFF',
+                        fontWeight: 700,
+                        fontSize: '0.78rem',
+                        textTransform: 'none',
+                        px: 2,
+                        py: 0.4,
+                        borderRadius: 1.5,
+                      }}
+                    >
+                      {cloningLoading ? <CircularProgress size={16} color="inherit" /> : existingMatch ? 'Already Added' : 'Use this template'}
+                    </Button>
+
+                    {existingMatch && pipelines.length > 1 && (
+                      <Button
+                        variant="outlined"
+                        color="error"
+                        size="small"
+                        startIcon={<DeleteIcon sx={{ fontSize: 15 }} />}
+                        onClick={() => handleDeletePipeline(existingMatch._id || existingMatch.id, existingMatch.name)}
+                        sx={{
+                          fontWeight: 600,
+                          fontSize: '0.76rem',
+                          textTransform: 'none',
+                          borderRadius: 1.5,
+                        }}
+                      >
+                        Delete
+                      </Button>
+                    )}
+                  </Box>
+                );
+              })()}
             </Box>
 
             {/* Background Stages Grid (Clean Preview Skeleton) */}
@@ -758,9 +889,9 @@ export const DealsPage: React.FC = () => {
                 gap: 1.2,
                 overflowX: 'auto',
                 flexGrow: 1,
-                opacity: 0.65,
-                pointerEvents: 'none',
-                filter: 'blur(0.2px)',
+                opacity: previewOverlayOpen ? 0.65 : 1,
+                pointerEvents: previewOverlayOpen ? 'none' : 'auto',
+                filter: previewOverlayOpen ? 'blur(0.2px)' : 'none',
                 pb: 2,
               }}
             >
@@ -806,79 +937,134 @@ export const DealsPage: React.FC = () => {
               ))}
             </Box>
 
-            {/* CENTRAL OVERLAY HERO BANNER (IDENTICAL TO ZOHO BIGIN SCREENSHOT) */}
-            <Box
-              sx={{
-                position: 'absolute',
-                top: '50%',
-                left: '50%',
-                transform: 'translate(-50%, -50%)',
-                bgcolor: '#FFFFFF',
-                borderRadius: 3,
-                boxShadow: '0 8px 32px rgba(11, 7, 32, 0.14)',
-                border: '1px solid #ECE4F7',
-                p: 4,
-                textAlign: 'center',
-                maxWidth: 480,
-                width: '90%',
-                zIndex: 10,
-              }}
-            >
-              {/* Funnel Icon Illustration */}
+            {/* CENTRAL OVERLAY HERO BANNER */}
+            {previewOverlayOpen && (
               <Box
                 sx={{
-                  width: 58,
-                  height: 58,
-                  borderRadius: '50%',
-                  bgcolor: brandColors.tintMist,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  mx: 'auto',
-                  mb: 2,
+                  position: 'absolute',
+                  top: '50%',
+                  left: '50%',
+                  transform: 'translate(-50%, -50%)',
+                  bgcolor: '#FFFFFF',
+                  borderRadius: 3,
+                  boxShadow: '0 8px 32px rgba(11, 7, 32, 0.14)',
+                  border: '1px solid #ECE4F7',
+                  p: 4,
+                  textAlign: 'center',
+                  maxWidth: 480,
+                  width: '90%',
+                  zIndex: 10,
                 }}
               >
-                <FunnelIcon sx={{ fontSize: 32, color: brandColors.electricViolet }} />
-              </Box>
-
-              <Typography variant="h5" fontWeight={800} color={brandColors.midnight} sx={{ fontSize: '1.4rem', mb: 1 }}>
-                {selectedTemplate.name}
-              </Typography>
-
-              <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.84rem', lineHeight: 1.5, mb: 3 }}>
-                {selectedTemplate.description}
-              </Typography>
-
-              <Button
-                variant="contained"
-                disabled={cloningLoading}
-                onClick={() => handleUseTemplate(selectedTemplate)}
-                sx={{
-                  bgcolor: '#10B981',
-                  '&:hover': { bgcolor: '#059669' },
-                  color: '#FFFFFF',
-                  fontWeight: 700,
-                  fontSize: '0.88rem',
-                  textTransform: 'none',
-                  px: 4,
-                  py: 1,
-                  borderRadius: 2,
-                  boxShadow: '0 4px 14px rgba(16, 185, 129, 0.3)',
-                }}
-              >
-                {cloningLoading ? <CircularProgress size={20} color="inherit" /> : 'Use this template'}
-              </Button>
-
-              <Box sx={{ mt: 2 }}>
-                <Button
-                  size="small"
-                  onClick={() => setTemplateMode(false)}
-                  sx={{ color: 'text.secondary', textTransform: 'none', fontSize: '0.74rem' }}
+                {/* Funnel Icon Illustration */}
+                <Box
+                  sx={{
+                    width: 58,
+                    height: 58,
+                    borderRadius: '50%',
+                    bgcolor: brandColors.tintMist,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    mx: 'auto',
+                    mb: 2,
+                  }}
                 >
-                  Back to Current Board
-                </Button>
+                  <FunnelIcon sx={{ fontSize: 32, color: brandColors.electricViolet }} />
+                </Box>
+
+                <Typography variant="h5" fontWeight={800} color={brandColors.midnight} sx={{ fontSize: '1.4rem', mb: 1 }}>
+                  {selectedTemplate.name}
+                </Typography>
+
+                <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.84rem', lineHeight: 1.5, mb: 3 }}>
+                  {selectedTemplate.description}
+                </Typography>
+
+                {(() => {
+                  const existingMatch = pipelines.find(
+                    (p) => p.name.toLowerCase() === selectedTemplate.name.toLowerCase()
+                  );
+                  return (
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1.2, flexWrap: 'wrap' }}>
+                      <Button
+                        variant="outlined"
+                        startIcon={<ViewIcon sx={{ fontSize: 17 }} />}
+                        onClick={() => {
+                          if (existingMatch) {
+                            setActivePipeline(existingMatch);
+                            setTemplateMode(false);
+                          } else {
+                            setPreviewOverlayOpen(false);
+                          }
+                        }}
+                        sx={{
+                          borderColor: brandColors.pastelLilac,
+                          color: brandColors.electricViolet,
+                          fontWeight: 700,
+                          fontSize: '0.84rem',
+                          textTransform: 'none',
+                          px: 2.2,
+                          py: 0.9,
+                          borderRadius: 2,
+                        }}
+                      >
+                        View
+                      </Button>
+
+                      <Button
+                        variant="contained"
+                        disabled={cloningLoading || Boolean(existingMatch)}
+                        onClick={() => handleUseTemplate(selectedTemplate)}
+                        sx={{
+                          bgcolor: existingMatch ? '#E5E7EB' : '#10B981',
+                          '&:hover': { bgcolor: existingMatch ? '#E5E7EB' : '#059669' },
+                          color: existingMatch ? '#6B7280' : '#FFFFFF',
+                          fontWeight: 700,
+                          fontSize: '0.86rem',
+                          textTransform: 'none',
+                          px: 3,
+                          py: 0.9,
+                          borderRadius: 2,
+                          boxShadow: existingMatch ? 'none' : '0 4px 14px rgba(16, 185, 129, 0.3)',
+                        }}
+                      >
+                        {cloningLoading ? <CircularProgress size={20} color="inherit" /> : existingMatch ? 'Already Added' : 'Use this template'}
+                      </Button>
+
+                      {existingMatch && pipelines.length > 1 && (
+                        <Button
+                          variant="outlined"
+                          color="error"
+                          startIcon={<DeleteIcon sx={{ fontSize: 17 }} />}
+                          onClick={() => handleDeletePipeline(existingMatch._id || existingMatch.id, existingMatch.name)}
+                          sx={{
+                            fontWeight: 700,
+                            fontSize: '0.84rem',
+                            textTransform: 'none',
+                            px: 2.2,
+                            py: 0.9,
+                            borderRadius: 2,
+                          }}
+                        >
+                          Delete
+                        </Button>
+                      )}
+                    </Box>
+                  );
+                })()}
+
+                <Box sx={{ mt: 2 }}>
+                  <Button
+                    size="small"
+                    onClick={() => setTemplateMode(false)}
+                    sx={{ color: 'text.secondary', textTransform: 'none', fontSize: '0.74rem' }}
+                  >
+                    Back to Current Board
+                  </Button>
+                </Box>
               </Box>
-            </Box>
+            )}
           </Box>
         ) : (
           /* ------------------------------------------------------------- */
@@ -905,16 +1091,38 @@ export const DealsPage: React.FC = () => {
                   return (
                     <Box
                       key={st.id}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        if (dragOverStageId !== st.id) setDragOverStageId(st.id);
+                      }}
+                      onDragLeave={(e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node) && dragOverStageId === st.id) {
+                          setDragOverStageId(null);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const droppedId = e.dataTransfer.getData('text/plain') || draggedDealId;
+                        setDragOverStageId(null);
+                        setDraggedDealId(null);
+                        if (!droppedId) return;
+                        const deal = deals.find((item) => item.id === droppedId);
+                        if (deal && deal.stageId !== st.id) {
+                          handleOpenMove(deal, st.id);
+                        }
+                      }}
                       sx={{
                         flex: '0 0 260px',
                         width: 260,
-                        bgcolor: '#FFFFFF',
+                        bgcolor: dragOverStageId === st.id ? '#FAF5FF' : '#FFFFFF',
                         borderRadius: 2,
-                        border: '1px solid #ECE4F7',
+                        border: dragOverStageId === st.id ? `2px dashed ${brandColors.electricViolet}` : '1px solid #ECE4F7',
                         display: 'flex',
                         flexDirection: 'column',
                         justifyContent: 'space-between',
                         boxShadow: '0 1px 3px rgba(11, 7, 32, 0.03)',
+                        transition: 'background-color 0.15s ease, border-color 0.15s ease',
                       }}
                     >
                       {/* Top Stage Header (Bigin-Style) */}
@@ -974,13 +1182,28 @@ export const DealsPage: React.FC = () => {
                             stageDeals.map((d) => (
                               <Card
                                 key={d.id}
+                                draggable
+                                onDragStart={(e) => {
+                                  setDraggedDealId(d.id);
+                                  e.dataTransfer.setData('text/plain', d.id);
+                                  e.dataTransfer.effectAllowed = 'move';
+                                }}
+                                onDragEnd={() => {
+                                  setDraggedDealId(null);
+                                  setDragOverStageId(null);
+                                }}
                                 sx={{
                                   p: 1.2,
                                   bgcolor: '#FFFFFF',
                                   borderRadius: 1.5,
                                   border: '1px solid #ECE4F7',
                                   boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
+                                  cursor: 'grab',
+                                  opacity: draggedDealId === d.id ? 0.55 : 1,
                                   transition: 'all 0.15s ease',
+                                  '&:active': {
+                                    cursor: 'grabbing',
+                                  },
                                   '&:hover': {
                                     boxShadow: '0 3px 10px rgba(11, 7, 32, 0.08)',
                                     borderColor: brandColors.pastelLilac,
@@ -1180,7 +1403,7 @@ export const DealsPage: React.FC = () => {
           <DialogTitle sx={{ fontWeight: 700, color: brandColors.midnight, fontSize: '1rem' }}>
             Create New Deal
           </DialogTitle>
-          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
+          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '16px !important' }}>
             {addError && <Alert severity="error">{addError}</Alert>}
 
             <TextField
@@ -1277,7 +1500,7 @@ export const DealsPage: React.FC = () => {
           <DialogTitle sx={{ fontWeight: 700, color: brandColors.midnight }}>
             Advance Deal Stage
           </DialogTitle>
-          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
+          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '16px !important' }}>
             {moveError && <Alert severity="error">{moveError}</Alert>}
 
             {targetStage === 'lost' ? (

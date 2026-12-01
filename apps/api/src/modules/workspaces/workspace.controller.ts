@@ -1,35 +1,38 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { inviteUserSchema } from '@crm/shared';
-import { Workspace } from './workspace.model.js';
-import { User } from '../../modules/auth/user.model.js';
+import { query } from '../../core/db.js';
 
 export async function getCurrentWorkspace(req: Request, res: Response): Promise<void> {
   try {
-    const workspace = await Workspace.findById(req.workspaceId);
+    const wsRes = await query(`SELECT * FROM workspaces WHERE id = $1`, [req.workspaceId]);
+    const workspace = wsRes.rows[0];
     if (!workspace) {
       res.status(404).json({ error: 'Workspace not found' });
       return;
     }
 
-    const memberCount = await User.countDocuments({
-      'memberships.workspaceId': req.workspaceId,
-      status: { $ne: 'disabled' },
-    });
+    const countRes = await query(
+      `SELECT COUNT(*)::int AS count
+       FROM user_memberships um
+       JOIN users u ON u.id = um.user_id
+       WHERE um.workspace_id = $1 AND u.status <> 'disabled'`,
+      [req.workspaceId]
+    );
 
     res.json({
       workspace: {
-        id: workspace._id,
+        id: workspace.id,
         name: workspace.name,
         industry: workspace.industry,
         currency: workspace.currency,
         timezone: workspace.timezone,
-        teamSize: workspace.teamSize,
-        planId: workspace.planId,
+        teamSize: workspace.team_size,
+        planId: workspace.plan_id,
         status: workspace.status,
         onboarding: workspace.onboarding,
-        memberCount,
-        createdAt: workspace.createdAt,
+        memberCount: countRes.rows[0]?.count || 0,
+        createdAt: workspace.created_at,
       },
       currentRole: req.membership?.role,
       currentScope: req.membership?.scope,
@@ -43,19 +46,20 @@ export async function updateWorkspace(req: Request, res: Response): Promise<void
   try {
     const { name, industry, currency, timezone, teamSize } = req.body;
 
-    const workspace = await Workspace.findByIdAndUpdate(
-      req.workspaceId,
-      {
-        ...(name && { name }),
-        ...(industry && { industry }),
-        ...(currency && { currency }),
-        ...(timezone && { timezone }),
-        ...(teamSize && { teamSize }),
-      },
-      { new: true }
+    const wsRes = await query(
+      `UPDATE workspaces
+       SET name = COALESCE($1, name),
+           industry = COALESCE($2, industry),
+           currency = COALESCE($3, currency),
+           timezone = COALESCE($4, timezone),
+           team_size = COALESCE($5, team_size),
+           updated_at = NOW()
+       WHERE id = $6
+       RETURNING id, name, industry, currency, timezone, team_size AS "teamSize", plan_id AS "planId", status, onboarding, created_at AS "createdAt"`,
+      [name || null, industry || null, currency || null, timezone || null, teamSize || null, req.workspaceId]
     );
 
-    res.json({ message: 'Workspace updated successfully', workspace });
+    res.json({ message: 'Workspace updated successfully', workspace: wsRes.rows[0] });
   } catch (err: any) {
     res.status(500).json({ error: 'Failed to update workspace' });
   }
@@ -63,25 +67,17 @@ export async function updateWorkspace(req: Request, res: Response): Promise<void
 
 export async function listMembers(req: Request, res: Response): Promise<void> {
   try {
-    const users = await User.find({
-      'memberships.workspaceId': req.workspaceId,
-    }).select('-passwordHash');
+    const memRes = await query(
+      `SELECT u.id, u.name, u.email, u.photo_url AS "photoUrl", u.status,
+              um.role, um.scope, um.team_id AS "teamId"
+       FROM user_memberships um
+       JOIN users u ON u.id = um.user_id
+       WHERE um.workspace_id = $1
+       ORDER BY u.created_at ASC`,
+      [req.workspaceId]
+    );
 
-    const formatted = users.map(u => {
-      const mem = u.memberships.find(m => m.workspaceId.toString() === req.workspaceId!.toString());
-      return {
-        id: u._id,
-        name: u.name,
-        email: u.email,
-        photoUrl: u.photoUrl,
-        status: u.status,
-        role: mem?.role || 'viewer',
-        scope: mem?.scope || 'own',
-        teamId: mem?.teamId,
-      };
-    });
-
-    res.json({ members: formatted });
+    res.json({ members: memRes.rows });
   } catch (err: any) {
     res.status(500).json({ error: 'Failed to retrieve workspace members' });
   }
@@ -96,54 +92,57 @@ export async function inviteMember(req: Request, res: Response): Promise<void> {
     }
 
     const { name, email, role, teamId } = parseResult.data;
+    const cleanEmail = email.toLowerCase().trim();
+    const scope = role === 'admin' ? 'all' : role === 'sales_manager' ? 'team' : 'own';
 
-    let user = await User.findOne({ email });
+    let userRes = await query(`SELECT id, name, email, status FROM users WHERE email = $1`, [cleanEmail]);
+    let user = userRes.rows[0];
 
     if (user) {
-      // Check if already a member
-      const existingMem = user.memberships.find(m => m.workspaceId.toString() === req.workspaceId!.toString());
-      if (existingMem) {
+      const existingMem = await query(
+        `SELECT 1 FROM user_memberships WHERE user_id = $1 AND workspace_id = $2`,
+        [user.id, req.workspaceId]
+      );
+      if (existingMem.rowCount && existingMem.rowCount > 0) {
         res.status(409).json({ error: 'User is already a member of this workspace' });
         return;
       }
 
-      user.memberships.push({
-        workspaceId: req.workspaceId!,
-        role,
-        teamId: teamId ? (teamId as any) : undefined,
-        scope: role === 'admin' ? 'all' : role === 'sales_manager' ? 'team' : 'own',
-      });
-      await user.save();
+      await query(
+        `INSERT INTO user_memberships (user_id, workspace_id, role, team_id, scope)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [user.id, req.workspaceId, role, teamId || null, scope]
+      );
     } else {
-      // Create temporary user with invited status
       const tempPassword = Math.random().toString(36).slice(-10);
       const passwordHash = await bcrypt.hash(tempPassword, 10);
 
-      user = await User.create({
-        name,
-        email,
-        passwordHash,
-        status: 'invited',
-        memberships: [
-          {
-            workspaceId: req.workspaceId!,
-            role,
-            teamId: teamId ? (teamId as any) : undefined,
-            scope: role === 'admin' ? 'all' : role === 'sales_manager' ? 'team' : 'own',
-          },
-        ],
-      });
+      const created = await query(
+        `INSERT INTO users (name, email, password_hash, status)
+         VALUES ($1, $2, $3, 'invited')
+         RETURNING id, name, email, status`,
+        [name, cleanEmail, passwordHash]
+      );
+      user = created.rows[0];
+
+      await query(
+        `INSERT INTO user_memberships (user_id, workspace_id, role, team_id, scope)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [user.id, req.workspaceId, role, teamId || null, scope]
+      );
     }
 
-    // Update onboarding checklist: teammate invited
-    await Workspace.findByIdAndUpdate(req.workspaceId, {
-      'onboarding.teammateInvited': true,
-    });
+    await query(
+      `UPDATE workspaces
+       SET onboarding = jsonb_set(onboarding, '{teammateInvited}', 'true'::jsonb), updated_at = NOW()
+       WHERE id = $1`,
+      [req.workspaceId]
+    );
 
     res.status(201).json({
       message: 'Teammate invited successfully',
       member: {
-        id: user._id,
+        id: user.id,
         name: user.name,
         email: user.email,
         status: user.status,
@@ -164,14 +163,16 @@ export async function updateOnboardingStep(req: Request, res: Response): Promise
       return;
     }
 
-    const updateField = `onboarding.${step}`;
-    const workspace = await Workspace.findByIdAndUpdate(
-      req.workspaceId,
-      { $set: { [updateField]: completed ?? true } },
-      { new: true }
+    const safeStep = String(step).replace(/[^a-zA-Z0-9_]/g, '');
+    const wsRes = await query(
+      `UPDATE workspaces
+       SET onboarding = jsonb_set(onboarding, $1::text[], $2::jsonb), updated_at = NOW()
+       WHERE id = $3
+       RETURNING onboarding`,
+      [[safeStep], JSON.stringify(completed ?? true), req.workspaceId]
     );
 
-    res.json({ message: 'Onboarding step updated', onboarding: workspace?.onboarding });
+    res.json({ message: 'Onboarding step updated', onboarding: wsRes.rows[0]?.onboarding });
   } catch (err: any) {
     res.status(500).json({ error: 'Failed to update onboarding' });
   }

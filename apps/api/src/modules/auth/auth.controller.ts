@@ -1,9 +1,8 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { registerSchema, loginSchema } from '@crm/shared';
-import { User } from '../../modules/auth/user.model.js';
-import { Workspace } from '../workspaces/workspace.model.js';
-import { Pipeline, DEFAULT_PIPELINE_STAGES } from '../deals/pipeline.model.js';
+import { query, withTransaction } from '../../core/db.js';
+import { DEFAULT_PIPELINE_STAGES } from '../deals/pipeline.model.js';
 import { generateToken } from '../../middleware/auth.js';
 
 export async function register(req: Request, res: Response): Promise<void> {
@@ -15,81 +14,70 @@ export async function register(req: Request, res: Response): Promise<void> {
     }
 
     const { name, email, password, companyName, currency, timezone, industry, teamSize } = parseResult.data;
+    const cleanEmail = email.toLowerCase().trim();
 
-    // Check if user already exists
-    const existingUser = await User.findOne({ email });
-    if (existingUser) {
+    const existingUser = await query(`SELECT id FROM users WHERE email = $1`, [cleanEmail]);
+    if (existingUser.rowCount && existingUser.rowCount > 0) {
       res.status(409).json({ error: 'User with this email already exists' });
       return;
     }
 
-    // 1. Create Workspace
-    const workspace = await Workspace.create({
-      name: companyName,
-      currency: currency || 'USD',
-      timezone: timezone || 'UTC',
-      industry,
-      teamSize,
-      planId: 'free',
-      status: 'active',
-      onboarding: {
-        firstContactAdded: false,
-        firstDealCreated: false,
-        teammateInvited: false,
-        emailConnected: false,
-      },
-    });
-
-    // 2. Hash Password
     const passwordHash = await bcrypt.hash(password, 10);
 
-    // 3. Create User with Admin Membership
-    const user = await User.create({
-      name,
-      email,
-      passwordHash,
-      timezone: timezone || 'UTC',
-      status: 'active',
-      memberships: [
-        {
-          workspaceId: workspace._id,
-          role: 'admin',
-          scope: 'all',
-        },
-      ],
+    const { workspace, user } = await withTransaction(async (client) => {
+      const wsRes = await client.query(
+        `INSERT INTO workspaces (name, currency, timezone, industry, team_size, plan_id, status)
+         VALUES ($1, $2, $3, $4, $5, 'free', 'active')
+         RETURNING id, name, currency, timezone, plan_id, onboarding`,
+        [companyName, currency || 'USD', timezone || 'UTC', industry || null, teamSize || null]
+      );
+      const workspace = wsRes.rows[0];
+
+      const userRes = await client.query(
+        `INSERT INTO users (name, email, password_hash, timezone, status)
+         VALUES ($1, $2, $3, $4, 'active')
+         RETURNING id, name, email, timezone, status`,
+        [name, cleanEmail, passwordHash, timezone || 'UTC']
+      );
+      const user = userRes.rows[0];
+
+      await client.query(
+        `INSERT INTO user_memberships (user_id, workspace_id, role, scope)
+         VALUES ($1, $2, 'admin', 'all')`,
+        [user.id, workspace.id]
+      );
+
+      await client.query(
+        `INSERT INTO pipelines (workspace_id, name, is_default, stages)
+         VALUES ($1, 'Sales Pipeline', true, $2::jsonb)`,
+        [workspace.id, JSON.stringify(DEFAULT_PIPELINE_STAGES)]
+      );
+
+      return { workspace, user };
     });
 
-    // 4. Seed Default Pipeline for Workspace
-    await Pipeline.create({
-      workspaceId: workspace._id,
-      name: 'Sales Pipeline',
-      isDefault: true,
-      stages: DEFAULT_PIPELINE_STAGES,
-    });
-
-    // 5. Generate Auth Token
     const token = generateToken({
-      userId: user._id.toString(),
+      userId: user.id,
       email: user.email,
-      workspaceId: workspace._id.toString(),
+      workspaceId: workspace.id,
     });
 
     res.status(201).json({
       message: 'Workspace and account created successfully',
       token,
       user: {
-        id: user._id,
+        id: user.id,
         name: user.name,
         email: user.email,
         timezone: user.timezone,
         status: user.status,
       },
       workspace: {
-        id: workspace._id,
+        id: workspace.id,
         name: workspace.name,
         currency: workspace.currency,
         timezone: workspace.timezone,
-        planId: workspace.planId,
+        planId: workspace.plan_id,
         onboarding: workspace.onboarding,
       },
       role: 'admin',
@@ -104,51 +92,41 @@ export async function register(req: Request, res: Response): Promise<void> {
 export async function ensureStaticAdmin(): Promise<void> {
   try {
     const staticEmail = 'admin123@gmail.com';
-    let user = await User.findOne({ email: staticEmail });
-    let workspace = await Workspace.findOne({ name: 'Global Solutions' });
+    const userRes = await query(`SELECT id FROM users WHERE email = $1`, [staticEmail]);
+    const wsRes = await query(`SELECT id FROM workspaces WHERE name = 'Global Solutions' LIMIT 1`);
 
-    if (!workspace) {
-      workspace = await Workspace.create({
-        name: 'Global Solutions',
-        currency: 'INR',
-        timezone: 'Asia/Kolkata',
-        industry: 'Software / SaaS',
-        teamSize: '10-50',
-        planId: 'pro',
-        status: 'active',
-        onboarding: {
-          firstContactAdded: false,
-          firstDealCreated: false,
-          teammateInvited: false,
-          emailConnected: false,
-        },
-      });
+    let workspaceId = wsRes.rows[0]?.id;
 
-      await Pipeline.create({
-        workspaceId: workspace._id,
-        name: 'Sales Pipeline',
-        isDefault: true,
-        stages: DEFAULT_PIPELINE_STAGES,
-      });
+    if (!workspaceId) {
+      const createdWs = await query(
+        `INSERT INTO workspaces (name, currency, timezone, industry, team_size, plan_id, status)
+         VALUES ('Global Solutions', 'INR', 'Asia/Kolkata', 'Software / SaaS', '10-50', 'pro', 'active')
+         RETURNING id`
+      );
+      workspaceId = createdWs.rows[0].id;
+
+      await query(
+        `INSERT INTO pipelines (workspace_id, name, is_default, stages)
+         VALUES ($1, 'Sales Pipeline', true, $2::jsonb)`,
+        [workspaceId, JSON.stringify(DEFAULT_PIPELINE_STAGES)]
+      );
     }
 
-    if (!user) {
+    if (!userRes.rowCount || userRes.rowCount === 0) {
       console.log('[Seed] Provisioning static test admin account (admin123@gmail.com)...');
       const passwordHash = await bcrypt.hash('password123', 10);
-      user = await User.create({
-        name: 'Admin User',
-        email: staticEmail,
-        passwordHash,
-        timezone: 'Asia/Kolkata',
-        status: 'active',
-        memberships: [
-          {
-            workspaceId: workspace._id,
-            role: 'admin',
-            scope: 'all',
-          },
-        ],
-      });
+      const createdUser = await query(
+        `INSERT INTO users (name, email, password_hash, timezone, status)
+         VALUES ('Admin User', $1, $2, 'Asia/Kolkata', 'active')
+         RETURNING id`,
+        [staticEmail, passwordHash]
+      );
+      await query(
+        `INSERT INTO user_memberships (user_id, workspace_id, role, scope)
+         VALUES ($1, $2, 'admin', 'all')
+         ON CONFLICT (user_id, workspace_id) DO NOTHING`,
+        [createdUser.rows[0].id, workspaceId]
+      );
       console.log('[Seed] Clean workspace initialized without dummy data for Global Solutions.');
     }
 
@@ -169,13 +147,18 @@ export async function login(req: Request, res: Response): Promise<void> {
     const { email, password } = parseResult.data;
     const cleanEmail = email.toLowerCase().trim();
 
-    const user = await User.findOne({ email: cleanEmail });
+    const userRes = await query(
+      `SELECT id, name, email, password_hash, timezone, photo_url, email_signature, status
+       FROM users WHERE email = $1`,
+      [cleanEmail]
+    );
+    const user = userRes.rows[0];
     if (!user) {
       res.status(401).json({ error: 'Invalid email or password' });
       return;
     }
 
-    const isMatch = await user.comparePassword(password);
+    const isMatch = await bcrypt.compare(password, user.password_hash);
     if (!isMatch) {
       res.status(401).json({ error: 'Invalid email or password' });
       return;
@@ -186,38 +169,47 @@ export async function login(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    if (!user.memberships || user.memberships.length === 0) {
+    const memRes = await query(
+      `SELECT workspace_id, role, scope, team_id
+       FROM user_memberships WHERE user_id = $1 ORDER BY created_at ASC`,
+      [user.id]
+    );
+    if (!memRes.rowCount || memRes.rowCount === 0) {
       res.status(403).json({ error: 'No workspace memberships assigned.' });
       return;
     }
 
-    // Default to first workspace
-    const primaryMembership = user.memberships[0];
-    const workspace = await Workspace.findById(primaryMembership.workspaceId);
+    const primaryMembership = memRes.rows[0];
+    const wsRes = await query(
+      `SELECT id, name, currency, timezone, plan_id, onboarding
+       FROM workspaces WHERE id = $1`,
+      [primaryMembership.workspace_id]
+    );
+    const workspace = wsRes.rows[0];
 
     const token = generateToken({
-      userId: user._id.toString(),
+      userId: user.id,
       email: user.email,
-      workspaceId: primaryMembership.workspaceId.toString(),
+      workspaceId: primaryMembership.workspace_id,
     });
 
     res.json({
       token,
       user: {
-        id: user._id,
+        id: user.id,
         name: user.name,
         email: user.email,
         timezone: user.timezone,
-        photoUrl: user.photoUrl,
-        emailSignature: user.emailSignature,
+        photoUrl: user.photo_url,
+        emailSignature: user.email_signature,
       },
       workspace: workspace
         ? {
-            id: workspace._id,
+            id: workspace.id,
             name: workspace.name,
             currency: workspace.currency,
             timezone: workspace.timezone,
-            planId: workspace.planId,
+            planId: workspace.plan_id,
             onboarding: workspace.onboarding,
           }
         : null,
@@ -237,12 +229,16 @@ export async function me(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    const workspaceIds = req.user.memberships.map(m => m.workspaceId);
-    const workspaces = await Workspace.find({ _id: { $in: workspaceIds } });
+    const workspaceIds = req.user.memberships.map((m) => m.workspaceId);
+    const wsRes = await query(
+      `SELECT id, name, currency, timezone, plan_id, onboarding
+       FROM workspaces WHERE id = ANY($1::uuid[])`,
+      [workspaceIds]
+    );
 
     res.json({
       user: {
-        id: req.user._id,
+        id: req.user.id,
         name: req.user.name,
         email: req.user.email,
         timezone: req.user.timezone,
@@ -250,12 +246,12 @@ export async function me(req: Request, res: Response): Promise<void> {
         emailSignature: req.user.emailSignature,
       },
       memberships: req.user.memberships,
-      workspaces: workspaces.map(w => ({
-        id: w._id,
+      workspaces: wsRes.rows.map((w) => ({
+        id: w.id,
         name: w.name,
         currency: w.currency,
         timezone: w.timezone,
-        planId: w.planId,
+        planId: w.plan_id,
         onboarding: w.onboarding,
       })),
     });

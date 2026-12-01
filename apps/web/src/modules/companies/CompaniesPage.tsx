@@ -70,7 +70,7 @@ export const CompaniesPage: React.FC = () => {
   const fetchCompanies = async () => {
     setLoading(true);
     try {
-      const params: any = {};
+      const params: any = { limit: 500 };
       if (search) params.search = search;
 
       const res = await api.get('/companies', { params });
@@ -305,7 +305,7 @@ export const CompaniesPage: React.FC = () => {
           <DialogTitle sx={{ fontWeight: 700, color: brandColors.midnight }}>
             Add New Company
           </DialogTitle>
-          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
+          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '16px !important' }}>
             {addError && <Alert severity="error">{addError}</Alert>}
 
             <TextField

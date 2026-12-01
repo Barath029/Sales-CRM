@@ -76,7 +76,7 @@ export const ContactsPage: React.FC = () => {
   const fetchContacts = async () => {
     setLoading(true);
     try {
-      const params: any = {};
+      const params: any = { limit: 500 };
       if (search) params.search = search;
       if (selectedStage !== 'All') params.stage = selectedStage;
 
@@ -371,7 +371,7 @@ export const ContactsPage: React.FC = () => {
           <DialogTitle sx={{ fontWeight: 700, color: brandColors.midnight }}>
             Quick Add Contact
           </DialogTitle>
-          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
+          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '16px !important' }}>
             {addError && <Alert severity="error">{addError}</Alert>}
 
             {duplicateWarning && (

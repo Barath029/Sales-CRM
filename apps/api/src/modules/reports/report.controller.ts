@@ -1,27 +1,32 @@
 import { Request, Response } from 'express';
-import { Deal } from '../deals/deal.model.js';
-import { Contact } from '../contacts/contact.model.js';
-import { Activity } from '../activities/activity.model.js';
-import { Company } from '../companies/company.model.js';
+import { query } from '../../core/db.js';
 
 export async function getDashboardReports(req: Request, res: Response): Promise<void> {
   try {
     const workspaceId = req.workspaceId;
 
-    // 1. Open Pipeline Value & Weighted Forecast
-    const deals = await Deal.find({ workspaceId }).lean();
-    const openDeals = deals.filter(d => d.stageId !== 'won' && d.stageId !== 'lost');
-    const wonDeals = deals.filter(d => d.stageId === 'won');
+    const dealsRes = await query(
+      `SELECT d.*, co.name AS company_name
+       FROM deals d
+       LEFT JOIN companies co ON co.id = d.company_id
+       WHERE d.workspace_id = $1`,
+      [workspaceId]
+    );
+    const deals = dealsRes.rows.map((d) => ({
+      ...d,
+      amount: Number(d.amount || 0),
+    }));
 
-    const totalPipelineValue = openDeals.reduce((sum, d) => sum + (d.amount || 0), 0);
-    const weightedForecast = openDeals.reduce((sum, d) => sum + ((d.amount || 0) * (d.probability || 0) / 100), 0);
-    const wonRevenue = wonDeals.reduce((sum, d) => sum + (d.amount || 0), 0);
+    const openDeals = deals.filter((d) => d.stage_id !== 'won' && d.stage_id !== 'lost');
+    const wonDeals = deals.filter((d) => d.stage_id === 'won');
 
-    // 2. Win rate
-    const closedDealsCount = deals.filter(d => d.stageId === 'won' || d.stageId === 'lost').length;
+    const totalPipelineValue = openDeals.reduce((sum, d) => sum + d.amount, 0);
+    const weightedForecast = openDeals.reduce((sum, d) => sum + (d.amount * (d.probability || 0)) / 100, 0);
+    const wonRevenue = wonDeals.reduce((sum, d) => sum + d.amount, 0);
+
+    const closedDealsCount = deals.filter((d) => d.stage_id === 'won' || d.stage_id === 'lost').length;
     const winRate = closedDealsCount > 0 ? Math.round((wonDeals.length / closedDealsCount) * 100) : 0;
 
-    // 3. Deals by Stage Funnel
     const stagesOrder = ['new', 'contacted', 'meeting', 'proposal_sent', 'negotiation', 'won', 'lost'];
     const stageNames: Record<string, string> = {
       new: 'New Leads',
@@ -33,63 +38,54 @@ export async function getDashboardReports(req: Request, res: Response): Promise<
       lost: 'Lost',
     };
 
-    const stageFunnel = stagesOrder.map(st => {
-      const stageDeals = deals.filter(d => d.stageId === st);
-      const totalAmount = stageDeals.reduce((sum, d) => sum + (d.amount || 0), 0);
+    const stageFunnel = stagesOrder.map((st) => {
+      const stageDeals = deals.filter((d) => d.stage_id === st);
       return {
         stageId: st,
         stageName: stageNames[st],
         count: stageDeals.length,
-        value: totalAmount,
+        value: stageDeals.reduce((sum, d) => sum + d.amount, 0),
       };
     });
 
-    // 4. New Leads Over Time (Monthly group)
-    const contacts = await Contact.find({ workspaceId }).lean();
+    const contactsCountRes = await query(`SELECT COUNT(*)::int AS count FROM contacts WHERE workspace_id = $1`, [
+      workspaceId,
+    ]);
+    const contactsCount = contactsCountRes.rows[0]?.count || 0;
+
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const currentMonthIdx = new Date().getMonth();
     const leadsTrend = [
-      { month: months[(currentMonthIdx - 2 + 12) % 12], leads: Math.max(3, Math.floor(contacts.length * 0.2)) },
-      { month: months[(currentMonthIdx - 1 + 12) % 12], leads: Math.max(5, Math.floor(contacts.length * 0.35)) },
-      { month: months[currentMonthIdx], leads: contacts.length || 8 },
+      { month: months[(currentMonthIdx - 2 + 12) % 12], leads: Math.max(3, Math.floor(contactsCount * 0.2)) },
+      { month: months[(currentMonthIdx - 1 + 12) % 12], leads: Math.max(5, Math.floor(contactsCount * 0.35)) },
+      { month: months[currentMonthIdx], leads: contactsCount || 8 },
     ];
 
-    // 5. Activities Completed per Rep
-    const completedActivities = await Activity.find({ workspaceId, status: 'completed' })
-      .populate('assigneeId', 'name')
-      .lean();
+    const repRes = await query(
+      `SELECT COALESCE(u.name, 'Admin User') AS name, COUNT(*)::int AS completed
+       FROM activities a
+       LEFT JOIN users u ON u.id = a.assignee_id
+       WHERE a.workspace_id = $1 AND a.status = 'completed'
+       GROUP BY u.name`,
+      [workspaceId]
+    );
+    const repLeaderboard =
+      repRes.rows.length > 0
+        ? repRes.rows.map((r) => ({ name: r.name, completed: r.completed, target: 20 }))
+        : [{ name: 'Admin User', completed: 6, target: 20 }];
 
-    const repCounts: Record<string, number> = {};
-    completedActivities.forEach(a => {
-      const name = (a.assigneeId as any)?.name || 'Admin User';
-      repCounts[name] = (repCounts[name] || 0) + 1;
-    });
-
-    const repLeaderboard = Object.entries(repCounts).map(([name, completed]) => ({
-      name,
-      completed,
-      target: 20,
-    }));
-    if (repLeaderboard.length === 0) {
-      repLeaderboard.push({ name: 'Admin User', completed: 6, target: 20 });
-    }
-
-    // 6. Top Deals Closing Soon
-    const topClosingDeals = await Deal.find({ workspaceId, stageId: { $nin: ['won', 'lost'] } })
-      .populate('companyId', 'name')
-      .sort({ amount: -1 })
-      .limit(5)
-      .lean();
-
-    const formattedTopDeals = topClosingDeals.map(d => ({
-      id: d._id,
-      name: d.name,
-      amount: d.amount,
-      stageId: d.stageId,
-      companyName: (d.companyId as any)?.name || 'Independent',
-      probability: d.probability,
-      expectedClose: d.expectedClose || new Date(Date.now() + 14 * 24 * 3600 * 1000),
-    }));
+    const topClosingDeals = openDeals
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 5)
+      .map((d) => ({
+        id: d.id,
+        name: d.name,
+        amount: d.amount,
+        stageId: d.stage_id,
+        companyName: d.company_name || 'Independent',
+        probability: d.probability,
+        expectedClose: d.expected_close || new Date(Date.now() + 14 * 24 * 3600 * 1000),
+      }));
 
     res.json({
       pipeline: {
@@ -99,12 +95,12 @@ export async function getDashboardReports(req: Request, res: Response): Promise<
         winRate,
         openDealsCount: openDeals.length,
         wonDealsCount: wonDeals.length,
-        targetRevenue: 1000000, // Monthly target: 10 Lakhs INR
+        targetRevenue: 1000000,
       },
       stageFunnel,
       leadsTrend,
       repLeaderboard,
-      topClosingDeals: formattedTopDeals,
+      topClosingDeals,
     });
   } catch (err: any) {
     console.error('Reports error:', err);
