@@ -22,9 +22,7 @@ import {
   BusinessOutlined as CompaniesIcon,
   EventNoteOutlined as ActivitiesIcon,
   BarChartOutlined as ReportsIcon,
-  FilterListOutlined as SegmentsIcon,
   SettingsOutlined as SettingsIcon,
-  Add as AddIcon,
   NotificationsNoneOutlined as NotificationsIcon,
   Logout as LogoutIcon,
   CloudUploadOutlined as UploadIcon,
@@ -46,7 +44,6 @@ const NAV_ITEMS = [
   { label: 'Companies', path: '/companies', icon: <CompaniesIcon sx={{ fontSize: 20 }} /> },
   { label: 'Activities', path: '/activities', icon: <ActivitiesIcon sx={{ fontSize: 20 }} /> },
   { label: 'Reports', path: '/reports', icon: <ReportsIcon sx={{ fontSize: 20 }} /> },
-  { label: 'Segments', path: '/segments', icon: <SegmentsIcon sx={{ fontSize: 20 }} /> },
 ];
 
 export const AppLayout: React.FC = () => {
@@ -295,7 +292,7 @@ export const AppLayout: React.FC = () => {
             />
           </Box>
 
-          {/* Right Actions: Import Data, Quick Add, Notifications, Avatar */}
+          {/* Right Actions: Import Data, Notifications, Avatar */}
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <Button
               variant="outlined"
@@ -315,26 +312,6 @@ export const AppLayout: React.FC = () => {
               }}
             >
               Import Data
-            </Button>
-
-            <Button
-              variant="contained"
-              size="small"
-              startIcon={<AddIcon sx={{ fontSize: 15 }} />}
-              onClick={() => navigate('/deals')}
-              sx={{
-                bgcolor: brandColors.electricViolet,
-                color: '#FFFFFF',
-                '&:hover': { bgcolor: brandColors.royalIndigo },
-                px: 1.4,
-                py: 0.3,
-                fontSize: '0.72rem',
-                fontWeight: 700,
-                borderRadius: 1.5,
-                textTransform: 'none',
-              }}
-            >
-              + Quick Add
             </Button>
 
             <Tooltip title="Notifications">
