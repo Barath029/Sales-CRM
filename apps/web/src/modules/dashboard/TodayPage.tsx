@@ -12,6 +12,8 @@ import {
   ListItemText,
   Chip,
   Divider,
+  IconButton,
+  Tooltip,
 } from '@mui/material';
 import {
   ViewKanbanOutlined as DealIcon,
@@ -20,6 +22,8 @@ import {
   Schedule as PendingIcon,
   ArrowForward as ArrowRightIcon,
   AccessTime as TimeIcon,
+  CheckCircleOutline as CompleteIcon,
+  DeleteOutline as DeleteIcon,
 } from '@mui/icons-material';
 import { useAuth } from '../../core/auth/AuthContext';
 import { useNavigate } from 'react-router-dom';
@@ -51,6 +55,24 @@ export const TodayPage: React.FC = () => {
     };
     loadOverview();
   }, []);
+
+  const handleCompleteActivity = async (id: string) => {
+    try {
+      await api.patch(`/activities/${id}/status`, { completed: true });
+      setTasks((prev) => prev.filter((item) => item.id !== id));
+    } catch (err) {
+      console.error('Failed to complete activity:', err);
+    }
+  };
+
+  const handleDeleteActivity = async (id: string) => {
+    try {
+      await api.delete(`/activities/${id}`);
+      setTasks((prev) => prev.filter((item) => item.id !== id));
+    } catch (err) {
+      console.error('Failed to delete activity:', err);
+    }
+  };
 
   const formatCurrency = (val: number) => formatCurrencyValue(val, workspace?.currency);
 
@@ -190,17 +212,37 @@ export const TodayPage: React.FC = () => {
                             )}
                           </Box>
                         </Box>
-                        <Chip
-                          label={t.priority?.toUpperCase() || 'NORMAL'}
-                          size="small"
-                          sx={{
-                            height: 18,
-                            fontSize: '0.62rem',
-                            fontWeight: 700,
-                            bgcolor: t.priority === 'high' ? '#FEE2E2' : '#FEF3C7',
-                            color: t.priority === 'high' ? '#DC2626' : '#D97706',
-                          }}
-                        />
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                          <Chip
+                            label={t.priority?.toUpperCase() || 'NORMAL'}
+                            size="small"
+                            sx={{
+                              height: 18,
+                              fontSize: '0.62rem',
+                              fontWeight: 700,
+                              bgcolor: t.priority === 'high' ? '#FEE2E2' : '#FEF3C7',
+                              color: t.priority === 'high' ? '#DC2626' : '#D97706',
+                            }}
+                          />
+                          <Tooltip title="Mark as completed">
+                            <IconButton
+                              size="small"
+                              onClick={() => handleCompleteActivity(t.id)}
+                              sx={{ p: 0.35, color: '#16A34A', '&:hover': { bgcolor: '#DCFCE7' } }}
+                            >
+                              <CompleteIcon sx={{ fontSize: 17 }} />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="Remove reminder">
+                            <IconButton
+                              size="small"
+                              onClick={() => handleDeleteActivity(t.id)}
+                              sx={{ p: 0.35, color: '#DC2626', '&:hover': { bgcolor: '#FEE2E2' } }}
+                            >
+                              <DeleteIcon sx={{ fontSize: 17 }} />
+                            </IconButton>
+                          </Tooltip>
+                        </Box>
                       </ListItem>
                       {idx < tasks.length - 1 && <Divider sx={{ borderColor: '#ECE4F7' }} />}
                     </React.Fragment>
