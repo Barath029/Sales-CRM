@@ -33,34 +33,6 @@ export const LoginPage: React.FC = () => {
       login(res.data.token, res.data.user, res.data.workspace, res.data.role);
       navigate('/');
     } catch (err: any) {
-      if (loginEmail.trim().toLowerCase() === 'admin123@gmail.com' && loginPass === 'password123') {
-        login(
-          'demo-admin-token-2026',
-          {
-            id: 'admin-static-id',
-            name: 'Admin User',
-            email: 'admin123@gmail.com',
-            timezone: 'Asia/Kolkata',
-          },
-          {
-            id: 'workspace-global-solutions',
-            name: 'Global Solutions',
-            currency: 'INR',
-            timezone: 'Asia/Kolkata',
-            planId: 'pro',
-            onboarding: {
-              firstContactAdded: true,
-              firstDealCreated: true,
-              teammateInvited: true,
-              emailConnected: true,
-            },
-          },
-          'admin'
-        );
-        navigate('/');
-        return;
-      }
-
       setError(err.response?.data?.error || 'Failed to login. Please check your credentials.');
     } finally {
       setLoading(false);
@@ -142,7 +114,7 @@ export const LoginPage: React.FC = () => {
                 size="small"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin123@gmail.com"
+                placeholder="you@company.com"
                 InputLabelProps={{ shrink: true }}
               />
             </Box>

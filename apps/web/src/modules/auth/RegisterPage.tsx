@@ -130,7 +130,7 @@ export const RegisterPage: React.FC = () => {
                   size="small"
                   value={formData.email}
                   onChange={handleChange}
-                  placeholder="admin123@gmail.com"
+                  placeholder="you@company.com"
                 />
               </Grid>
             </Grid>
