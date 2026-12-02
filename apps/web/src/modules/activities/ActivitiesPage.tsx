@@ -21,6 +21,8 @@ import {
   ListItemIcon,
   Divider,
   Alert,
+  IconButton,
+  Tooltip,
 } from '@mui/material';
 import {
   Add as AddIcon,
@@ -31,6 +33,7 @@ import {
   Email as EmailIcon,
   Schedule as ScheduleIcon,
   CalendarMonth as CalendarIcon,
+  DeleteOutline as DeleteIcon,
 } from '@mui/icons-material';
 import api from '../../core/api/client';
 import { brandColors } from '../../core/theme/theme';
@@ -114,6 +117,15 @@ export const ActivitiesPage: React.FC = () => {
       fetchActivities();
     } catch (err) {
       console.error('Failed to toggle status:', err);
+    }
+  };
+
+  const handleDeleteActivity = async (id: string) => {
+    try {
+      await api.delete(`/activities/${id}`);
+      fetchActivities();
+    } catch (err) {
+      console.error('Failed to delete activity:', err);
     }
   };
 
@@ -234,6 +246,7 @@ export const ActivitiesPage: React.FC = () => {
           activities={activities}
           deals={deals}
           onToggleStatus={handleToggleStatus}
+          onDeleteActivity={handleDeleteActivity}
           onScheduleForDate={(dt) => openLogModalWithDate(dt)}
         />
       )}
@@ -349,17 +362,29 @@ export const ActivitiesPage: React.FC = () => {
                           </Box>
                         </Box>
 
-                        <Chip
-                          label={a.priority.toUpperCase()}
-                          size="small"
-                          sx={{
-                            bgcolor: pColor.bg,
-                            color: pColor.text,
-                            fontWeight: 700,
-                            fontSize: '0.68rem',
-                            height: 22,
-                          }}
-                        />
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                          <Chip
+                            label={a.priority.toUpperCase()}
+                            size="small"
+                            sx={{
+                              bgcolor: pColor.bg,
+                              color: pColor.text,
+                              fontWeight: 700,
+                              fontSize: '0.68rem',
+                              height: 22,
+                            }}
+                          />
+                          <Tooltip title="Remove reminder">
+                            <IconButton
+                              size="small"
+                              color="error"
+                              onClick={() => handleDeleteActivity(a.id)}
+                              sx={{ p: 0.5 }}
+                            >
+                              <DeleteIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                        </Box>
                       </ListItem>
                       {idx < activities.length - 1 && <Divider sx={{ borderColor: '#ECE4F7' }} />}
                     </React.Fragment>

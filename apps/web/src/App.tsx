@@ -12,7 +12,6 @@ import { CompanyDetailPage } from './modules/companies/CompanyDetailPage';
 import { DealsPage } from './modules/deals/DealsPage';
 import { ActivitiesPage } from './modules/activities/ActivitiesPage';
 import { ReportsPage } from './modules/reports/ReportsPage';
-import { SegmentsPage } from './modules/segments/SegmentsPage';
 import { WorkspaceSettingsPage } from './modules/settings/WorkspaceSettingsPage';
 import { CircularProgress, Box } from '@mui/material';
 
@@ -43,7 +42,6 @@ export const App: React.FC = () => {
         <Route path="/activities" element={<ActivitiesPage />} />
         <Route path="/tasks" element={<Navigate to="/activities" replace />} />
         <Route path="/reports" element={<ReportsPage />} />
-        <Route path="/segments" element={<SegmentsPage />} />
         <Route path="/settings" element={<WorkspaceSettingsPage />} />
       </Route>
 

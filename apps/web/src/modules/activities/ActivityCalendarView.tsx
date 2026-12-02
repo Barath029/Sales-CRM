@@ -16,6 +16,8 @@ import {
   Add as AddIcon,
   ChevronLeft as PrevIcon,
   ChevronRight as NextIcon,
+  DeleteOutline as DeleteIcon,
+  CheckCircleOutline as CompleteIcon,
 } from '@mui/icons-material';
 import { brandColors } from '../../core/theme/theme';
 import { formatCurrency } from '../../core/utils/currency';
@@ -43,6 +45,7 @@ interface ActivityCalendarViewProps {
   activities: any[];
   deals: any[];
   onToggleStatus: (id: string, currentStatus: string) => void;
+  onDeleteActivity: (id: string) => void;
   onScheduleForDate: (isoLocalDateTime: string) => void;
 }
 
@@ -101,6 +104,7 @@ export const ActivityCalendarView: React.FC<ActivityCalendarViewProps> = ({
   activities,
   deals,
   onToggleStatus,
+  onDeleteActivity,
   onScheduleForDate,
 }) => {
   const { workspace } = useAuth();
@@ -548,8 +552,17 @@ export const ActivityCalendarView: React.FC<ActivityCalendarViewProps> = ({
                             )}
                           </Box>
                         </Box>
-                        <Box sx={{ px: 1, py: 0.25, borderRadius: 1, bgcolor: '#FFFFFF', color: s.text, fontSize: '0.7rem', fontWeight: 700 }}>
-                          {ev.timeLabel}
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                          <Box sx={{ px: 1, py: 0.25, borderRadius: 1, bgcolor: '#FFFFFF', color: s.text, fontSize: '0.7rem', fontWeight: 700 }}>
+                            {ev.timeLabel}
+                          </Box>
+                          {ev.kind === 'activity' && (
+                            <Tooltip title="Remove reminder">
+                              <IconButton size="small" color="error" onClick={() => onDeleteActivity(ev.id)} sx={{ p: 0.4 }}>
+                                <DeleteIcon sx={{ fontSize: 16 }} />
+                              </IconButton>
+                            </Tooltip>
+                          )}
                         </Box>
                       </Box>
                     );
@@ -706,16 +719,44 @@ export const ActivityCalendarView: React.FC<ActivityCalendarViewProps> = ({
                         bgcolor: s.bg,
                         border: '1px solid #ECE4F7',
                         borderLeft: `3.5px solid ${s.border}`,
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        justifyContent: 'space-between',
+                        gap: 0.75,
                       }}
                     >
-                      <Typography variant="caption" fontWeight={700} color={s.text} display="block">
-                        {ev.title}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.68rem' }}>
-                        {ev.timeLabel}
-                        {ev.amount !== undefined ? ` · ${formatCurrency(ev.amount, workspace?.currency)}` : ''}
-                        {ev.companyName ? ` · ${ev.companyName}` : ''}
-                      </Typography>
+                      <Box sx={{ minWidth: 0, flex: 1 }}>
+                        <Typography variant="caption" fontWeight={700} color={s.text} display="block">
+                          {ev.title}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.68rem' }}>
+                          {ev.timeLabel}
+                          {ev.amount !== undefined ? ` · ${formatCurrency(ev.amount, workspace?.currency)}` : ''}
+                          {ev.companyName ? ` · ${ev.companyName}` : ''}
+                        </Typography>
+                      </Box>
+                      {ev.kind === 'activity' && (
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.2, flexShrink: 0 }}>
+                          <Tooltip title="Mark as completed">
+                            <IconButton
+                              size="small"
+                              onClick={() => onToggleStatus(ev.id, ev.status || 'pending')}
+                              sx={{ p: 0.3, color: '#16A34A', '&:hover': { bgcolor: '#DCFCE7' } }}
+                            >
+                              <CompleteIcon sx={{ fontSize: 16 }} />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="Remove reminder">
+                            <IconButton
+                              size="small"
+                              onClick={() => onDeleteActivity(ev.id)}
+                              sx={{ p: 0.3, color: '#DC2626', '&:hover': { bgcolor: '#FEE2E2' } }}
+                            >
+                              <DeleteIcon sx={{ fontSize: 16 }} />
+                            </IconButton>
+                          </Tooltip>
+                        </Box>
+                      )}
                     </Box>
                   );
                 })}

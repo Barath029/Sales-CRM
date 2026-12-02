@@ -20,13 +20,17 @@ export async function listActivities(req: Request, res: Response): Promise<void>
 
     if (filter === 'today') {
       params.push(startOfToday, endOfToday);
-      conditions.push(`a.due_at >= $${params.length - 1} AND a.due_at <= $${params.length}`);
+      conditions.push(`a.due_at >= $${params.length - 1} AND a.due_at <= $${params.length} AND a.status <> 'completed'`);
     } else if (filter === 'overdue') {
       params.push(startOfToday);
       conditions.push(`a.due_at < $${params.length} AND a.status <> 'completed'`);
     } else if (filter === 'upcoming') {
       params.push(endOfToday);
-      conditions.push(`a.due_at > $${params.length}`);
+      conditions.push(`a.due_at > $${params.length} AND a.status <> 'completed'`);
+    } else if (filter === 'completed') {
+      conditions.push(`a.status = 'completed'`);
+    } else {
+      conditions.push(`a.status <> 'completed'`);
     }
 
     const rowsRes = await query(
@@ -156,5 +160,22 @@ export async function toggleActivityStatus(req: Request, res: Response): Promise
     res.json({ message: 'Activity updated', activity: updated.rows[0] });
   } catch (err: any) {
     res.status(500).json({ error: 'Failed to update activity' });
+  }
+}
+
+export async function deleteActivity(req: Request, res: Response): Promise<void> {
+  try {
+    const { id } = req.params;
+    const deleted = await query(
+      `DELETE FROM activities WHERE id = $1 AND workspace_id = $2 RETURNING id`,
+      [id, req.workspaceId]
+    );
+    if (!deleted.rowCount || deleted.rowCount === 0) {
+      res.status(404).json({ error: 'Activity not found' });
+      return;
+    }
+    res.json({ message: 'Activity deleted successfully', deletedId: id });
+  } catch (err: any) {
+    res.status(500).json({ error: 'Failed to delete activity' });
   }
 }
