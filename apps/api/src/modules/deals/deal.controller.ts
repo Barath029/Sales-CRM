@@ -12,6 +12,38 @@ const STAGE_PROBABILITIES: Record<string, number> = {
   lost: 0,
 };
 
+async function resolveStageInfo(
+  workspaceId: string | undefined,
+  stageId: string
+): Promise<{ probability: number; type: 'open' | 'won' | 'lost' }> {
+  if (workspaceId) {
+    const pRes = await query(`SELECT stages FROM pipelines WHERE workspace_id = $1`, [workspaceId]);
+    for (const row of pRes.rows) {
+      const stages = Array.isArray(row.stages) ? row.stages : [];
+      const match = stages.find((s: any) => s.id === stageId);
+      if (match) {
+        const prob =
+          match.probability !== undefined && match.probability !== null
+            ? Number(match.probability)
+            : STAGE_PROBABILITIES[stageId] ?? 10;
+        const type: 'open' | 'won' | 'lost' =
+          match.type === 'won' || match.type === 'lost'
+            ? match.type
+            : stageId === 'won'
+            ? 'won'
+            : stageId === 'lost'
+            ? 'lost'
+            : 'open';
+        return { probability: prob, type };
+      }
+    }
+  }
+  return {
+    probability: STAGE_PROBABILITIES[stageId] ?? 10,
+    type: stageId === 'won' ? 'won' : stageId === 'lost' ? 'lost' : 'open',
+  };
+}
+
 function formatPipeline(p: any) {
   return {
     id: p.id,
@@ -149,6 +181,15 @@ export async function updatePipeline(req: Request, res: Response): Promise<void>
       return;
     }
 
+    if (mappedStages) {
+      for (const st of mappedStages) {
+        await query(
+          `UPDATE deals SET probability = $1, updated_at = NOW() WHERE workspace_id = $2 AND stage_id = $3`,
+          [st.probability, req.workspaceId, st.id]
+        );
+      }
+    }
+
     res.json({ pipeline: formatPipeline(updated.rows[0]) });
   } catch (err) {
     res.status(500).json({ error: 'Failed to update pipeline' });
@@ -284,8 +325,9 @@ export async function createDeal(req: Request, res: Response): Promise<void> {
     }
 
     const assignedOwner = ownerId || req.user!.id;
-    const probability = STAGE_PROBABILITIES[stage] ?? 10;
-    const closedAt = stage === 'won' || stage === 'lost' ? new Date() : null;
+    const stageInfo = await resolveStageInfo(req.workspaceId, stage);
+    const probability = stageInfo.probability;
+    const closedAt = stageInfo.type === 'won' || stageInfo.type === 'lost' ? new Date() : null;
 
     const inserted = await query(
       `INSERT INTO deals (workspace_id, name, amount, currency, stage_id, probability, company_id, contact_id, owner_id, expected_close, closed_at, lost_reason, last_activity_at)
@@ -368,8 +410,9 @@ export async function updateDealStage(req: Request, res: Response): Promise<void
       return;
     }
 
-    const probability = STAGE_PROBABILITIES[stageId] ?? 10;
-    const closedAt = stageId === 'won' || stageId === 'lost' ? new Date() : null;
+    const stageInfo = await resolveStageInfo(req.workspaceId, stageId);
+    const probability = stageInfo.probability;
+    const closedAt = stageInfo.type === 'won' || stageInfo.type === 'lost' ? new Date() : null;
 
     const updated = await query(
       `UPDATE deals

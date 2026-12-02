@@ -24,7 +24,13 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    const reqUrl = String(error.config?.url || '');
+    const isAuthMutation =
+      reqUrl.includes('/auth/login') ||
+      reqUrl.includes('/auth/register') ||
+      reqUrl.includes('/auth/change-password');
+
+    if (error.response?.status === 401 && !isAuthMutation) {
       localStorage.removeItem('crm_token');
       localStorage.removeItem('crm_workspace_id');
       if (window.location.pathname !== '/login' && window.location.pathname !== '/register') {

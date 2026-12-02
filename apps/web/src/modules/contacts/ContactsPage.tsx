@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Box,
   Typography,
@@ -19,6 +19,7 @@ import {
   DialogActions,
   Grid,
   MenuItem,
+  Select,
   CircularProgress,
   Skeleton,
   Alert,
@@ -51,6 +52,7 @@ export const ContactsPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [selectedStage, setSelectedStage] = useState('All');
   const [importOpen, setImportOpen] = useState(false);
+  const fetchAbortRef = useRef<AbortController | null>(null);
 
   // Quick add state
   const [addOpen, setAddOpen] = useState(false);
@@ -59,6 +61,7 @@ export const ContactsPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [jobTitle, setJobTitle] = useState('');
+  const [lifecycleStage, setLifecycleStage] = useState('Lead');
   const [addLoading, setAddLoading] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const [duplicateWarning, setDuplicateWarning] = useState<any>(null);
@@ -74,18 +77,29 @@ export const ContactsPage: React.FC = () => {
   }, []);
 
   const fetchContacts = async () => {
+    fetchAbortRef.current?.abort();
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
+
     setLoading(true);
     try {
       const params: any = { limit: 500 };
       if (search) params.search = search;
       if (selectedStage !== 'All') params.stage = selectedStage;
 
-      const res = await api.get('/contacts', { params });
-      setContacts(res.data.contacts);
-    } catch (err) {
+      const res = await api.get('/contacts', { params, signal: controller.signal });
+      if (!controller.signal.aborted) {
+        setContacts(res.data.contacts || []);
+      }
+    } catch (err: any) {
+      if (controller.signal.aborted || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
+        return;
+      }
       console.error('Failed to load contacts:', err);
     } finally {
-      setLoading(false);
+      if (fetchAbortRef.current === controller) {
+        setLoading(false);
+      }
     }
   };
 
@@ -102,6 +116,7 @@ export const ContactsPage: React.FC = () => {
         email,
         phone,
         jobTitle,
+        lifecycleStage,
       });
 
       setAddOpen(false);
@@ -128,8 +143,24 @@ export const ContactsPage: React.FC = () => {
     setEmail('');
     setPhone('');
     setJobTitle('');
+    setLifecycleStage('Lead');
     setAddError(null);
     setDuplicateWarning(null);
+  };
+
+  const handleStageChange = async (contactId: string, nextStage: string) => {
+    const previous = contacts;
+    setContacts((prev) =>
+      selectedStage !== 'All' && nextStage !== selectedStage
+        ? prev.filter((item) => item.id !== contactId)
+        : prev.map((item) => (item.id === contactId ? { ...item, lifecycleStage: nextStage } : item))
+    );
+    try {
+      await api.patch(`/contacts/${contactId}`, { lifecycleStage: nextStage });
+    } catch (err) {
+      console.error('Failed to update lifecycle stage:', err);
+      setContacts(previous);
+    }
   };
 
   const stageColor = (stage: string) => {
@@ -140,6 +171,8 @@ export const ContactsPage: React.FC = () => {
         return { bg: brandColors.tintMist, text: brandColors.electricViolet, border: brandColors.pastelLilac };
       case 'Customer':
         return { bg: '#DCFCE7', text: '#166534', border: '#BBF7D0' };
+      case 'Lost / Inactive':
+        return { bg: '#FEE2E2', text: '#B91C1C', border: '#FECACA' };
       default:
         return { bg: '#F1F5F9', text: '#64748B', border: '#CBD5E1' };
     }
@@ -284,7 +317,23 @@ export const ContactsPage: React.FC = () => {
                   </TableCell>
                 </TableRow>
               ) : (
-                contacts.map((c) => {
+                (selectedStage === 'All'
+                  ? contacts
+                  : contacts.filter((c) => c.lifecycleStage === selectedStage)
+                ).length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={6} align="center" sx={{ py: 6 }}>
+                      <PersonIcon sx={{ fontSize: 48, color: brandColors.pastelLilac, mb: 1 }} />
+                      <Typography variant="subtitle1" fontWeight={600} color={brandColors.midnight}>
+                        No contacts in {selectedStage}
+                      </Typography>
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  (selectedStage === 'All'
+                    ? contacts
+                    : contacts.filter((c) => c.lifecycleStage === selectedStage)
+                  ).map((c) => {
                   const badge = stageColor(c.lifecycleStage);
                   return (
                     <TableRow
@@ -327,18 +376,37 @@ export const ContactsPage: React.FC = () => {
                           </Typography>
                         )}
                       </TableCell>
-                      <TableCell>
-                        <Chip
-                          label={c.lifecycleStage}
+                      <TableCell onClick={(e) => e.stopPropagation()}>
+                        <Select
                           size="small"
+                          value={c.lifecycleStage || 'Lead'}
+                          onChange={(e) => handleStageChange(c.id, e.target.value)}
                           sx={{
+                            height: 28,
+                            fontSize: '0.74rem',
+                            fontWeight: 700,
+                            borderRadius: 4,
                             bgcolor: badge.bg,
                             color: badge.text,
-                            border: `1px solid ${badge.border}`,
-                            fontWeight: 700,
-                            fontSize: '0.72rem',
+                            '& .MuiOutlinedInput-notchedOutline': {
+                              borderColor: badge.border,
+                            },
+                            '&:hover .MuiOutlinedInput-notchedOutline': {
+                              borderColor: badge.text,
+                            },
+                            '& .MuiSelect-select': {
+                              py: 0.35,
+                              pl: 1.25,
+                              pr: 3,
+                            },
                           }}
-                        />
+                        >
+                          {STAGES.filter((s) => s !== 'All').map((stageOption) => (
+                            <MenuItem key={stageOption} value={stageOption} sx={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                              {stageOption}
+                            </MenuItem>
+                          ))}
+                        </Select>
                       </TableCell>
                       <TableCell>
                         <Typography variant="body2" color="text.secondary">
@@ -359,6 +427,7 @@ export const ContactsPage: React.FC = () => {
                     </TableRow>
                   );
                 })
+                )
               )}
             </TableBody>
           </Table>
@@ -443,6 +512,21 @@ export const ContactsPage: React.FC = () => {
               onChange={(e) => setJobTitle(e.target.value)}
               placeholder="e.g. VP of Sales"
             />
+
+            <TextField
+              select
+              label="Category / Lifecycle Stage"
+              fullWidth
+              size="small"
+              value={lifecycleStage}
+              onChange={(e) => setLifecycleStage(e.target.value)}
+            >
+              {STAGES.filter((s) => s !== 'All').map((stageOption) => (
+                <MenuItem key={stageOption} value={stageOption}>
+                  {stageOption}
+                </MenuItem>
+              ))}
+            </TextField>
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2.5 }}>
             <Button onClick={() => setAddOpen(false)} color="inherit">

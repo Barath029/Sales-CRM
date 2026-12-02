@@ -54,9 +54,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
           const meRes = await api.get('/auth/me');
           setUser(meRes.data.user);
-        } catch (err) {
+        } catch (err: any) {
           console.error('Failed to restore session:', err);
-          logout();
+          if (err?.response?.status === 401) {
+            logout();
+          }
         }
       }
       setLoading(false);

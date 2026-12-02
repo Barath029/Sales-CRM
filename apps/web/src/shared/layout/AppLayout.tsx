@@ -34,12 +34,12 @@ import { brandColors } from '../../core/theme/theme';
 import { BulkImportDialog } from '../components/BulkImportDialog';
 
 // Bigin-style slim rail width and compact topbar
-const SLIM_RAIL_WIDTH = 76;
+const SLIM_RAIL_WIDTH = 82;
 const APP_BAR_HEIGHT = 48;
 
 const NAV_ITEMS = [
-  { label: 'Pipelines', path: '/deals', icon: <PipelinesIcon sx={{ fontSize: 20 }} /> },
   { label: 'Today', path: '/', icon: <TodayIcon sx={{ fontSize: 20 }} /> },
+  { label: 'Pipelines', path: '/deals', icon: <PipelinesIcon sx={{ fontSize: 20 }} /> },
   { label: 'Contacts', path: '/contacts', icon: <ContactsIcon sx={{ fontSize: 20 }} /> },
   { label: 'Companies', path: '/companies', icon: <CompaniesIcon sx={{ fontSize: 20 }} /> },
   { label: 'Activities', path: '/activities', icon: <ActivitiesIcon sx={{ fontSize: 20 }} /> },
@@ -129,7 +129,7 @@ export const AppLayout: React.FC = () => {
                   <Box
                     onClick={() => navigate(item.path)}
                     sx={{
-                      width: 64,
+                      width: 70,
                       height: 52,
                       px: 0.5,
                       borderRadius: 1.5,

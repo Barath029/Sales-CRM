@@ -19,7 +19,13 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
     }
 
     const token = authHeader.split(' ')[1];
-    const decoded = jwt.verify(token, config.jwtSecret) as JWTPayload;
+    let decoded: JWTPayload;
+    try {
+      decoded = jwt.verify(token, config.jwtSecret) as JWTPayload;
+    } catch {
+      res.status(401).json({ error: 'Invalid or expired authentication token' });
+      return;
+    }
 
     const userRes = await query(
       `SELECT id, name, email, timezone, photo_url, email_signature, status
@@ -59,7 +65,8 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
     };
     next();
   } catch (err) {
-    res.status(401).json({ error: 'Invalid or expired authentication token' });
+    console.error('[Auth] Database error during session verification:', err);
+    res.status(503).json({ error: 'Authentication service temporarily unavailable' });
   }
 }
 
