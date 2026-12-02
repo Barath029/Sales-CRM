@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { registerSchema, loginSchema } from '@crm/shared';
 import { query, withTransaction } from '../../core/db.js';
+import { config } from '../../core/config.js';
 import { DEFAULT_PIPELINE_STAGES } from '../deals/pipeline.model.js';
 import { generateToken } from '../../middleware/auth.js';
 
@@ -91,7 +92,12 @@ export async function register(req: Request, res: Response): Promise<void> {
 
 export async function ensureStaticAdmin(): Promise<void> {
   try {
-    const staticEmail = 'admin123@gmail.com';
+    const staticEmail = config.seedAdmin.email;
+    const staticPassword = config.seedAdmin.password;
+    if (!staticEmail || !staticPassword) {
+      return;
+    }
+
     const userRes = await query(`SELECT id FROM users WHERE email = $1`, [staticEmail]);
     const wsRes = await query(`SELECT id FROM workspaces WHERE name = 'Global Solutions' LIMIT 1`);
 
@@ -113,8 +119,8 @@ export async function ensureStaticAdmin(): Promise<void> {
     }
 
     if (!userRes.rowCount || userRes.rowCount === 0) {
-      console.log('[Seed] Provisioning static test admin account (admin123@gmail.com)...');
-      const passwordHash = await bcrypt.hash('password123', 10);
+      console.log(`[Seed] Provisioning initial admin account (${staticEmail})...`);
+      const passwordHash = await bcrypt.hash(staticPassword, 10);
       const createdUser = await query(
         `INSERT INTO users (name, email, password_hash, timezone, status)
          VALUES ('Admin User', $1, $2, 'Asia/Kolkata', 'active')
@@ -257,5 +263,44 @@ export async function me(req: Request, res: Response): Promise<void> {
     });
   } catch (err: any) {
     res.status(500).json({ error: 'Failed to retrieve user profile' });
+  }
+}
+
+export async function changePassword(req: Request, res: Response): Promise<void> {
+  try {
+    if (!req.user) {
+      res.status(401).json({ error: 'Unauthenticated' });
+      return;
+    }
+
+    const { currentPassword, newPassword } = req.body;
+    if (!currentPassword || !newPassword || String(newPassword).length < 8) {
+      res.status(400).json({ error: 'Current password and a new password (min 8 characters) are required' });
+      return;
+    }
+
+    const userRes = await query(`SELECT password_hash FROM users WHERE id = $1`, [req.user.id]);
+    const userRow = userRes.rows[0];
+    if (!userRow) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    const valid = await bcrypt.compare(String(currentPassword), userRow.password_hash);
+    if (!valid) {
+      res.status(401).json({ error: 'Current password is incorrect' });
+      return;
+    }
+
+    const newHash = await bcrypt.hash(String(newPassword), 10);
+    await query(`UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2`, [
+      newHash,
+      req.user.id,
+    ]);
+
+    res.json({ message: 'Password updated successfully.' });
+  } catch (err) {
+    console.error('Change password error:', err);
+    res.status(500).json({ error: 'Failed to update password' });
   }
 }

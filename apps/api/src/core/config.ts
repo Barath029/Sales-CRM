@@ -26,4 +26,8 @@ export const config = {
     anonKey: process.env.SUPABASE_ANON_KEY?.trim() || '',
     serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '',
   },
+  seedAdmin: {
+    email: process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase() || '',
+    password: process.env.SEED_ADMIN_PASSWORD?.trim() || '',
+  },
 };

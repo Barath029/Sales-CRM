@@ -2,6 +2,7 @@ import express, { Request, Response } from 'express';
 import cors from 'cors';
 import { config } from './core/config.js';
 import { connectDB } from './core/db.js';
+import { securityHeaders, corsOptions, authRateLimiter, apiRateLimiter } from './middleware/security.js';
 import authRoutes from './modules/auth/auth.routes.js';
 import workspaceRoutes from './modules/workspaces/workspace.routes.js';
 import contactRoutes from './modules/contacts/contact.routes.js';
@@ -14,7 +15,9 @@ import { ensureStaticAdmin } from './modules/auth/auth.controller.js';
 
 export const app = express();
 
-app.use(cors({ origin: '*' }));
+app.disable('x-powered-by');
+app.use(securityHeaders);
+app.use(cors(corsOptions));
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
@@ -30,7 +33,8 @@ app.get('/health', (req: Request, res: Response) => {
 });
 
 // REST v1 Endpoints
-app.use('/api/v1/auth', authRoutes);
+app.use('/api/v1', apiRateLimiter);
+app.use('/api/v1/auth', authRateLimiter, authRoutes);
 app.use('/api/v1/workspaces', workspaceRoutes);
 app.use('/api/v1/contacts', contactRoutes);
 app.use('/api/v1/companies', companyRoutes);
