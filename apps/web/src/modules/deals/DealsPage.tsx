@@ -488,8 +488,11 @@ export const DealsPage: React.FC = () => {
     return true;
   });
 
-  // Filtered Deals
+  const activeStageIds = new Set<string>(currentStages.map((s: any) => s.id));
+
+  // Filtered Deals (scoped to active pipeline stages + filterMode)
   const filteredDeals = deals.filter((d) => {
+    if (!activeStageIds.has(d.stageId)) return false;
     if (filterMode === 'open') return !wonStageIds.has(d.stageId) && !lostStageIds.has(d.stageId);
     if (filterMode === 'won') return wonStageIds.has(d.stageId);
     if (filterMode === 'lost') return lostStageIds.has(d.stageId);
