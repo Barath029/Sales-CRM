@@ -23,6 +23,7 @@ import {
   Alert,
   IconButton,
   Tooltip,
+  Divider,
 } from '@mui/material';
 import {
   Search as SearchIcon,
@@ -33,14 +34,35 @@ import {
   OpenInNew as OpenIcon,
   Language as DomainIcon,
   CloudUpload as UploadIcon,
+  VisibilityOutlined as EyeIcon,
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import api from '../../core/api/client';
 import { brandColors } from '../../core/theme/theme';
+import { useAuth } from '../../core/auth/AuthContext';
+import { formatCurrency } from '../../core/utils/currency';
 import { BulkImportDialog } from '../../shared/components/BulkImportDialog';
 
 export const CompaniesPage: React.FC = () => {
   const navigate = useNavigate();
+  const { workspace } = useAuth();
+  const [companyPreviewCache, setCompanyPreviewCache] = useState<Record<string, { contacts: any[]; deals: any[] }>>({});
+
+  const prefetchCompanyDetails = async (companyId: string) => {
+    if (companyPreviewCache[companyId]) return;
+    try {
+      const res = await api.get(`/companies/${companyId}`);
+      setCompanyPreviewCache((prev) => ({
+        ...prev,
+        [companyId]: {
+          contacts: res.data.contacts || [],
+          deals: res.data.deals || [],
+        },
+      }));
+    } catch {
+      // Silently ignore preview prefetch errors
+    }
+  };
 
   const [companies, setCompanies] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -242,6 +264,144 @@ export const CompaniesPage: React.FC = () => {
                         <Typography variant="subtitle2" fontWeight={700}>
                           {c.name}
                         </Typography>
+                        <Tooltip
+                          placement="right-start"
+                          arrow
+                          componentsProps={{
+                            tooltip: {
+                              sx: {
+                                bgcolor: '#FFFFFF',
+                                color: brandColors.midnight,
+                                border: '1px solid #ECE4F7',
+                                boxShadow: '0 12px 32px rgba(11, 7, 32, 0.14)',
+                                borderRadius: 2.5,
+                                p: 2,
+                                maxWidth: 340,
+                                minWidth: 270,
+                              },
+                            },
+                            arrow: {
+                              sx: { color: '#FFFFFF' },
+                            },
+                          }}
+                          title={
+                            <Box>
+                              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1 }}>
+                                <Box>
+                                  <Typography variant="subtitle2" fontWeight={700} color={brandColors.midnight}>
+                                    {c.name}
+                                  </Typography>
+                                  <Typography variant="caption" color="text.secondary">
+                                    {c.industry || 'No industry set'}
+                                  </Typography>
+                                </Box>
+                                {c.domain && (
+                                  <Chip
+                                    label={c.domain}
+                                    size="small"
+                                    sx={{
+                                      height: 20,
+                                      fontSize: '0.66rem',
+                                      fontWeight: 600,
+                                      bgcolor: brandColors.tintMist,
+                                      color: brandColors.electricViolet,
+                                    }}
+                                  />
+                                )}
+                              </Box>
+
+                              <Divider sx={{ borderColor: '#ECE4F7', my: 1 }} />
+
+                              <Grid container spacing={1} sx={{ mb: 1 }}>
+                                <Grid item xs={6}>
+                                  <Typography variant="caption" color="text.secondary" display="block" sx={{ fontSize: '0.65rem', fontWeight: 700 }}>
+                                    COMPANY SIZE
+                                  </Typography>
+                                  <Typography variant="caption" fontWeight={600} color={brandColors.midnight}>
+                                    {c.size || '—'}
+                                  </Typography>
+                                </Grid>
+                                <Grid item xs={6}>
+                                  <Typography variant="caption" color="text.secondary" display="block" sx={{ fontSize: '0.65rem', fontWeight: 700 }}>
+                                    PHONE
+                                  </Typography>
+                                  <Typography variant="caption" fontWeight={600} color={brandColors.midnight}>
+                                    {c.phone || '—'}
+                                  </Typography>
+                                </Grid>
+                                <Grid item xs={6}>
+                                  <Typography variant="caption" color="text.secondary" display="block" sx={{ fontSize: '0.65rem', fontWeight: 700 }}>
+                                    LOCATION
+                                  </Typography>
+                                  <Typography variant="caption" fontWeight={600} color={brandColors.midnight}>
+                                    {[c.city, c.country].filter(Boolean).join(', ') || '—'}
+                                  </Typography>
+                                </Grid>
+                                <Grid item xs={6}>
+                                  <Typography variant="caption" color="text.secondary" display="block" sx={{ fontSize: '0.65rem', fontWeight: 700 }}>
+                                    ANNUAL REVENUE
+                                  </Typography>
+                                  <Typography variant="caption" fontWeight={600} color={brandColors.midnight}>
+                                    {c.annualRevenue ? formatCurrency(c.annualRevenue, workspace?.currency) : '—'}
+                                  </Typography>
+                                </Grid>
+                                <Grid item xs={6}>
+                                  <Typography variant="caption" color="text.secondary" display="block" sx={{ fontSize: '0.65rem', fontWeight: 700 }}>
+                                    ACCOUNT OWNER
+                                  </Typography>
+                                  <Typography variant="caption" fontWeight={600} color={brandColors.midnight}>
+                                    {c.ownerName || 'Admin User'}
+                                  </Typography>
+                                </Grid>
+                                <Grid item xs={6}>
+                                  <Typography variant="caption" color="text.secondary" display="block" sx={{ fontSize: '0.65rem', fontWeight: 700 }}>
+                                    CREATED ON
+                                  </Typography>
+                                  <Typography variant="caption" fontWeight={600} color={brandColors.midnight}>
+                                    {c.createdAt ? new Date(c.createdAt).toLocaleDateString() : '—'}
+                                  </Typography>
+                                </Grid>
+                              </Grid>
+
+                              {(() => {
+                                const cached = companyPreviewCache[c.id];
+                                const peopleCount = cached ? cached.contacts.length : (c.contactCount || 0);
+                                const dealsCount = cached ? cached.deals.length : null;
+                                return (
+                                  <Box sx={{ pt: 0.8, borderTop: '1px dashed #ECE4F7' }}>
+                                    <Typography variant="caption" fontWeight={700} color={brandColors.electricViolet} display="block">
+                                      People ({peopleCount}){dealsCount !== null ? ` • Active Deals (${dealsCount})` : ''}
+                                    </Typography>
+                                    {cached?.contacts?.slice(0, 2).map((p: any) => (
+                                      <Typography key={p.id} variant="caption" color="text.secondary" display="block" noWrap>
+                                        • {p.firstName} {p.lastName} {p.jobTitle ? `(${p.jobTitle})` : ''}
+                                      </Typography>
+                                    ))}
+                                  </Box>
+                                );
+                              })()}
+                            </Box>
+                          }
+                        >
+                          <IconButton
+                            size="small"
+                            onMouseEnter={() => prefetchCompanyDetails(c.id)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(`/companies/${c.id}`);
+                            }}
+                            sx={{
+                              p: 0.35,
+                              color: brandColors.lavender,
+                              '&:hover': {
+                                color: brandColors.electricViolet,
+                                bgcolor: brandColors.tintMist,
+                              },
+                            }}
+                          >
+                            <EyeIcon sx={{ fontSize: 17 }} />
+                          </IconButton>
+                        </Tooltip>
                       </Box>
                     </TableCell>
                     <TableCell>

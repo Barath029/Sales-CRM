@@ -49,6 +49,14 @@ export const WorkspaceSettingsPage: React.FC = () => {
   const [saveLoading, setSaveLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
+  // Password security state
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [pwLoading, setPwLoading] = useState(false);
+  const [pwError, setPwError] = useState<string | null>(null);
+  const [pwSuccess, setPwSuccess] = useState<string | null>(null);
+
   // Invite modal state
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteName, setInviteName] = useState('');
@@ -90,6 +98,34 @@ export const WorkspaceSettingsPage: React.FC = () => {
       console.error('Failed to update workspace:', err);
     } finally {
       setSaveLoading(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwError(null);
+    setPwSuccess(null);
+
+    if (newPassword.length < 8) {
+      setPwError('New password must be at least 8 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwError('New password and confirmation do not match.');
+      return;
+    }
+
+    setPwLoading(true);
+    try {
+      await api.post('/auth/change-password', { currentPassword, newPassword });
+      setPwSuccess('Password updated successfully.');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (err: any) {
+      setPwError(err.response?.data?.error || 'Failed to update password');
+    } finally {
+      setPwLoading(false);
     }
   };
 
@@ -274,6 +310,99 @@ export const WorkspaceSettingsPage: React.FC = () => {
             </TableBody>
           </Table>
         </TableContainer>
+      </Card>
+
+      {/* Account Security & Console Protections */}
+      <Card sx={{ mb: 3.5, border: '1px solid #ECE4F7' }}>
+        <CardHeader
+          title="Account Security & Protection"
+          subheader="Manage your password and view active security firewalls"
+          titleTypographyProps={{ variant: 'h6', fontWeight: 700, color: brandColors.midnight }}
+        />
+        <Divider sx={{ borderColor: '#ECE4F7' }} />
+        <CardContent sx={{ p: 3 }}>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2.5 }}>
+            {[
+              'JWT Bearer Auth',
+              'Supabase SSL/TLS',
+              'API & Auth Rate Limiting',
+              'CSP & Security Headers',
+              'Console Self-XSS Shield',
+            ].map((badge) => (
+              <Chip
+                key={badge}
+                label={badge}
+                size="small"
+                sx={{
+                  bgcolor: '#F0FDF4',
+                  color: '#166534',
+                  border: '1px solid #BBF7D0',
+                  fontWeight: 600,
+                  fontSize: '0.72rem',
+                }}
+              />
+            ))}
+          </Box>
+
+          {pwError && (
+            <Alert severity="error" sx={{ mb: 2, borderRadius: 2 }}>
+              {pwError}
+            </Alert>
+          )}
+          {pwSuccess && (
+            <Alert severity="success" sx={{ mb: 2, borderRadius: 2 }}>
+              {pwSuccess}
+            </Alert>
+          )}
+
+          <Box component="form" onSubmit={handleChangePassword}>
+            <Grid container spacing={2}>
+              <Grid item xs={12} sm={4}>
+                <TextField
+                  label="Current Password"
+                  type="password"
+                  required
+                  fullWidth
+                  size="small"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                />
+              </Grid>
+              <Grid item xs={12} sm={4}>
+                <TextField
+                  label="New Password (min 8 chars)"
+                  type="password"
+                  required
+                  fullWidth
+                  size="small"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                />
+              </Grid>
+              <Grid item xs={12} sm={4}>
+                <TextField
+                  label="Confirm New Password"
+                  type="password"
+                  required
+                  fullWidth
+                  size="small"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                />
+              </Grid>
+            </Grid>
+            <Box sx={{ mt: 2, display: 'flex', justifyContent: 'flex-end' }}>
+              <Button
+                type="submit"
+                variant="contained"
+                disabled={pwLoading}
+                sx={{ bgcolor: brandColors.electricViolet, '&:hover': { bgcolor: brandColors.royalIndigo }, textTransform: 'none', fontWeight: 700 }}
+              >
+                {pwLoading ? <CircularProgress size={20} color="inherit" /> : 'Update Password'}
+              </Button>
+            </Box>
+          </Box>
+        </CardContent>
       </Card>
 
       {/* Invite Member Dialog */}

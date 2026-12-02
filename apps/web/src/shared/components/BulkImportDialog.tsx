@@ -216,10 +216,19 @@ export const BulkImportDialog: React.FC<BulkImportDialogProps> = ({
       );
 
       if (controller.signal.aborted) return;
+      abortControllerRef.current = null;
+      setIsProcessing(false);
       setProgress(100);
       setImportResult(res.data);
       window.dispatchEvent(new CustomEvent('crm:data-imported', { detail: { entityType } }));
       if (onImportSuccess) onImportSuccess();
+      if (res.data?.success !== false) {
+        setFile(null);
+        setParsedData([]);
+        setHeaders([]);
+        setImportResult(null);
+        onClose();
+      }
     } catch (err: any) {
       if (controller.signal.aborted || err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
         return;
@@ -530,6 +539,27 @@ export const BulkImportDialog: React.FC<BulkImportDialogProps> = ({
                   sx={{ textTransform: 'none', fontSize: '0.78rem' }}
                 >
                   Clear Contacts
+                </Button>
+              </Box>
+
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', p: 1.5, border: '1px solid #ECE4F7', borderRadius: 2 }}>
+                <Box>
+                  <Typography variant="body2" fontWeight={600} color={brandColors.midnight}>
+                    Wipe Companies & Accounts
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    Deletes all companies from your workspace
+                  </Typography>
+                </Box>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="error"
+                  onClick={() => handleCleanWorkspace('companies')}
+                  disabled={isProcessing}
+                  sx={{ textTransform: 'none', fontSize: '0.78rem' }}
+                >
+                  Clear Companies
                 </Button>
               </Box>
 
