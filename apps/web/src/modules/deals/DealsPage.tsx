@@ -31,7 +31,7 @@ import {
 } from '@mui/material';
 import {
   Add as AddIcon,
-  ViewKanban as KanbanIcon,
+  ViewKanban as BoardIcon,
   TableRows as TableIcon,
   Person as PersonIcon,
   MoreHoriz as MoreIcon,
@@ -67,7 +67,7 @@ export const DealsPage: React.FC = () => {
   const [deals, setDeals] = useState<any[]>([]);
   const [metrics, setMetrics] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [viewMode, setViewMode] = useState<'kanban' | 'table'>('kanban');
+  const [viewMode, setViewMode] = useState<'board' | 'table'>('board');
   const [importOpen, setImportOpen] = useState(false);
 
   // Pipelines state from API
@@ -939,8 +939,8 @@ export const DealsPage: React.FC = () => {
                 size="small"
                 sx={{ height: 28 }}
               >
-                <ToggleButton value="kanban" sx={{ px: 1, py: 0 }}>
-                  <Tooltip title="Kanban Board"><KanbanIcon sx={{ fontSize: 16 }} /></Tooltip>
+                <ToggleButton value="board" sx={{ px: 1, py: 0 }}>
+                  <Tooltip title="Pipeline Board"><BoardIcon sx={{ fontSize: 16 }} /></Tooltip>
                 </ToggleButton>
                 <ToggleButton value="table" sx={{ px: 1, py: 0 }}>
                   <Tooltip title="Table View"><TableIcon sx={{ fontSize: 16 }} /></Tooltip>
@@ -1288,10 +1288,10 @@ export const DealsPage: React.FC = () => {
           </Box>
         ) : (
           /* ------------------------------------------------------------- */
-          /* CASE B: NORMAL ACTIVE PIPELINE KANBAN BOARD                   */
+          /* CASE B: NORMAL ACTIVE PIPELINE BOARD                          */
           /* ------------------------------------------------------------- */
           <>
-            {viewMode === 'kanban' ? (
+            {viewMode === 'board' ? (
               <Box
                 sx={{
                   display: 'flex',

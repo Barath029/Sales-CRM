@@ -44,7 +44,7 @@ A multi-tenant, full-stack Sales CRM web application built with **React**, **Typ
 
 - **Today Dashboard (`/`)**: Daily operational cockpit showing **Activities Due Today** (with one-click Complete & Remove actions), **Active Pipeline Value**, **Deals Won This Month**, and **Active Pipeline Deals**.
 - **Pipelines & Deals (`/deals`)**:
-  - Kanban board with native drag-and-drop stage transitions and table view.
+  - Stage-based **Pipeline Board** with native drag-and-drop stage transitions and table view.
   - Multi-pipeline support (**Team Pipelines**) with **Use a Template**, **Use & Edit**, stage reordering, custom **Win %** probabilities, and duplicate-name prevention.
   - Filter deals by **All Deals**, **Open Opportunities**, **Closed Won**, or **Closed Lost** scoped to the active pipeline.
 - **Contacts (`/contacts`)**:

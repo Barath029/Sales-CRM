@@ -261,7 +261,7 @@ export const TodayPage: React.FC = () => {
               titleTypographyProps={{ variant: 'subtitle2', fontWeight: 700, color: brandColors.midnight, fontSize: '0.88rem' }}
               action={
                 <Button size="small" endIcon={<ArrowRightIcon fontSize="small" />} onClick={() => navigate('/deals')} sx={{ fontSize: '0.75rem', color: brandColors.electricViolet }}>
-                  Kanban Board
+                  Pipeline Board
                 </Button>
               }
               sx={{ py: 1.2, px: 2, borderBottom: '1px solid #ECE4F7' }}
