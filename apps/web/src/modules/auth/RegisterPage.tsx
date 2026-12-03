@@ -61,12 +61,11 @@ export const RegisterPage: React.FC = () => {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        bgcolor: brandColors.midnight,
-        backgroundImage: `radial-gradient(circle at 50% 20%, ${brandColors.royalIndigo} 0%, ${brandColors.midnight} 80%)`,
+        background: 'linear-gradient(135deg, #FBCFE8 0%, #FDF2F8 28%, #FFFFFF 52%, #BAE6FD 78%, #0EA5E9 100%)',
         p: 2.5,
       }}
     >
-      <Card sx={{ maxWidth: 540, width: '100%', p: 1, border: `1px solid ${brandColors.royalIndigo}`, borderRadius: 3 }}>
+      <Card sx={{ maxWidth: 540, width: '100%', p: 1, border: '1px solid #E2E8F0', borderRadius: 3.5, boxShadow: '0 20px 50px rgba(15, 23, 42, 0.10)' }}>
         <CardContent sx={{ p: 4 }}>
           <Box sx={{ textAlign: 'center', mb: 3.5 }}>
             <Box
@@ -81,7 +80,7 @@ export const RegisterPage: React.FC = () => {
                 justifyContent: 'center',
                 fontWeight: 800,
                 fontSize: '1.4rem',
-                fontFamily: '"Poppins", sans-serif',
+                fontFamily: '"Inter", sans-serif',
                 mb: 2,
                 boxShadow: '0 4px 14px rgba(106, 47, 200, 0.4)',
               }}
