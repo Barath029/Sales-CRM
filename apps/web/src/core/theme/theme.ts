@@ -1,29 +1,29 @@
 import { createTheme } from '@mui/material/styles';
 
-// Palette requested by user
+// Global Sky-Blue, Crisp Charcoal & Soft-Cloud SaaS Palette
 export const brandColors = {
-  midnight: '#0B0720',    // Deepest midnight violet
-  royalIndigo: '#25134D', // Deep royal indigo
-  electricViolet: '#6A2FC8', // Vivid brand action purple
-  lavender: '#9D71E8',    // Soft radiant lilac
-  pastelLilac: '#D1B8FF', // Soft border & pill highlight
-  tintMist: '#F2E9FF',    // Ultra-light surface tint
-  canvasBg: '#FAF8FD',    // Clean background with lilac undertone
+  midnight: '#0F172A',       // Crisp obsidian charcoal for headings & primary text
+  royalIndigo: '#0369A1',    // Deep ocean sky blue
+  electricViolet: '#0284C7', // Vibrant sky blue primary action
+  lavender: '#38BDF8',       // Bright sky cyan accent
+  pastelLilac: '#BAE6FD',    // Soft sky border & pill highlight
+  tintMist: '#E0F2FE',       // Airy ice-blue surface tint
+  canvasBg: '#F8FAFC',       // Clean cloud canvas
 };
 
 export const theme = createTheme({
   palette: {
     mode: 'light',
     primary: {
-      main: brandColors.electricViolet,   // #6A2FC8
-      dark: brandColors.royalIndigo,      // #25134D
-      light: brandColors.lavender,        // #9D71E8
+      main: brandColors.electricViolet,   // #0284C7
+      dark: brandColors.royalIndigo,      // #0369A1
+      light: brandColors.lavender,        // #38BDF8
       contrastText: '#FFFFFF',
     },
     secondary: {
-      main: brandColors.royalIndigo,      // #25134D
-      dark: brandColors.midnight,         // #0B0720
-      light: brandColors.electricViolet,  // #6A2FC8
+      main: brandColors.royalIndigo,      // #0369A1
+      dark: brandColors.midnight,         // #0F172A
+      light: brandColors.electricViolet,  // #0284C7
       contrastText: '#FFFFFF',
     },
     background: {
@@ -31,77 +31,67 @@ export const theme = createTheme({
       paper: '#FFFFFF',
     },
     text: {
-      primary: brandColors.midnight,      // #0B0720
-      secondary: '#4A3D63',               // Refined readable purple-slate
+      primary: brandColors.midnight,      // #0F172A
+      secondary: '#475569',               // Clean readable slate
     },
-    divider: '#E8DFF5',                   // Subtle border derived from #D1B8FF
+    divider: '#E2E8F0',                   // Subtle neutral slate border
     info: {
       main: brandColors.lavender,
       light: brandColors.pastelLilac,
     },
   },
   typography: {
-    fontFamily: '"Poppins", "Plus Jakarta Sans", "Inter", sans-serif',
+    fontFamily: '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
     h1: {
-      fontFamily: '"Poppins", "Plus Jakarta Sans", sans-serif',
+      fontWeight: 700,
+      color: brandColors.midnight,
+      letterSpacing: '-0.025em',
+    },
+    h2: {
       fontWeight: 700,
       color: brandColors.midnight,
       letterSpacing: '-0.02em',
     },
-    h2: {
-      fontFamily: '"Poppins", "Plus Jakarta Sans", sans-serif',
-      fontWeight: 700,
+    h3: {
+      fontWeight: 600,
       color: brandColors.midnight,
       letterSpacing: '-0.015em',
     },
-    h3: {
-      fontFamily: '"Poppins", "Plus Jakarta Sans", sans-serif',
+    h4: {
       fontWeight: 600,
       color: brandColors.midnight,
       letterSpacing: '-0.01em',
     },
-    h4: {
-      fontFamily: '"Poppins", "Plus Jakarta Sans", sans-serif',
-      fontWeight: 600,
-      color: brandColors.midnight,
-    },
     h5: {
-      fontFamily: '"Poppins", "Plus Jakarta Sans", sans-serif',
       fontWeight: 600,
       color: brandColors.midnight,
     },
     h6: {
-      fontFamily: '"Poppins", "Plus Jakarta Sans", sans-serif',
       fontWeight: 600,
       color: brandColors.midnight,
     },
     subtitle1: {
-      fontFamily: '"Poppins", "Plus Jakarta Sans", sans-serif',
       fontSize: '0.95rem',
       fontWeight: 500,
       color: brandColors.midnight,
     },
     subtitle2: {
-      fontFamily: '"Poppins", "Plus Jakarta Sans", sans-serif',
       fontSize: '0.875rem',
-      fontWeight: 500,
+      fontWeight: 600,
     },
     body1: {
-      fontFamily: '"Poppins", "Inter", sans-serif',
       fontSize: '0.925rem',
+      lineHeight: 1.55,
     },
     body2: {
-      fontFamily: '"Poppins", "Inter", sans-serif',
       fontSize: '0.85rem',
+      lineHeight: 1.5,
     },
     button: {
-      fontFamily: '"Poppins", "Plus Jakarta Sans", sans-serif',
       textTransform: 'none',
       fontWeight: 600,
-      letterSpacing: '0.01em',
     },
     caption: {
-      fontFamily: '"Poppins", "Inter", sans-serif',
       fontSize: '0.75rem',
     },
   },
@@ -168,9 +158,11 @@ export const theme = createTheme({
           transition: 'all 0.2s ease-in-out',
         },
         containedPrimary: {
-          backgroundColor: brandColors.electricViolet,
+          background: 'linear-gradient(135deg, #0284C7 0%, #0EA5E9 68%, #F472B6 100%)',
+          boxShadow: '0 4px 12px rgba(2, 132, 199, 0.22)',
           '&:hover': {
-            backgroundColor: brandColors.royalIndigo,
+            background: 'linear-gradient(135deg, #0369A1 0%, #0284C7 68%, #EC4899 100%)',
+            boxShadow: '0 6px 16px rgba(2, 132, 199, 0.28)',
           },
         },
         outlinedPrimary: {

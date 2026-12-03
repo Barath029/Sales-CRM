@@ -196,13 +196,17 @@ function createPool(connectionString: string): Pool {
     connectionString.includes('127.0.0.1') ||
     connectionString.includes('localhost');
 
-  return new Pool({
+  const newPool = new Pool({
     connectionString,
     max: 20,
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 5000,
     ...(isLocal ? {} : { ssl: { rejectUnauthorized: false } }),
   });
+  newPool.on('error', (err) => {
+    console.warn('[DB] Idle pool client error (handled):', err.message);
+  });
+  return newPool;
 }
 
 export async function connectDB(): Promise<void> {
