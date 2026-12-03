@@ -33,7 +33,14 @@ export const LoginPage: React.FC = () => {
       login(res.data.token, res.data.user, res.data.workspace, res.data.role);
       navigate('/');
     } catch (err: any) {
-      setError(err.response?.data?.error || 'Failed to login. Please check your credentials.');
+      const apiError = err.response?.data?.error;
+      if (apiError) {
+        setError(apiError);
+      } else if (!err.response || err.response.status >= 500) {
+        setError('Server is temporarily unavailable. Please try again in a moment.');
+      } else {
+        setError('Failed to login. Please check your credentials.');
+      }
     } finally {
       setLoading(false);
     }

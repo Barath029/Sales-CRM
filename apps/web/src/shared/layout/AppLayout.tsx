@@ -23,7 +23,6 @@ import {
   EventNoteOutlined as ActivitiesIcon,
   BarChartOutlined as ReportsIcon,
   SettingsOutlined as SettingsIcon,
-  NotificationsNoneOutlined as NotificationsIcon,
   Logout as LogoutIcon,
   CloudUploadOutlined as UploadIcon,
   Search as SearchIcon,
@@ -32,6 +31,8 @@ import { useNavigate, useLocation, Outlet } from 'react-router-dom';
 import { useAuth } from '../../core/auth/AuthContext';
 import { brandColors } from '../../core/theme/theme';
 import { BulkImportDialog } from '../components/BulkImportDialog';
+import { NotificationsBell } from '../components/NotificationsBell';
+import { AussieChatWidget } from '../components/AussieChatWidget';
 
 // Bigin-style slim rail width and compact topbar
 const SLIM_RAIL_WIDTH = 82;
@@ -47,7 +48,7 @@ const NAV_ITEMS = [
 ];
 
 export const AppLayout: React.FC = () => {
-  const { user, workspace, role, logout } = useAuth();
+  const { user, workspace, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -235,25 +236,11 @@ export const AppLayout: React.FC = () => {
         }}
       >
         <Toolbar sx={{ justifyContent: 'space-between', minHeight: `${APP_BAR_HEIGHT}px !important`, px: 2 }}>
-          {/* Left: Workspace name & active role badge */}
+          {/* Left: Workspace name */}
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <Typography variant="subtitle2" fontWeight={700} sx={{ color: brandColors.midnight, fontSize: '0.9rem' }}>
               {workspace?.name || 'Global Solutions'}
             </Typography>
-            {role && (
-              <Chip
-                label={role.replace('_', ' ').toUpperCase()}
-                size="small"
-                sx={{
-                  bgcolor: brandColors.tintMist,
-                  color: brandColors.electricViolet,
-                  border: `1px solid ${brandColors.pastelLilac}`,
-                  height: 18,
-                  fontSize: '0.62rem',
-                  fontWeight: 700,
-                }}
-              />
-            )}
           </Box>
 
           {/* Center: Search Bar with Ctrl+K Hint (Bigin-style) */}
@@ -314,19 +301,7 @@ export const AppLayout: React.FC = () => {
               Import Data
             </Button>
 
-            <Tooltip title="Notifications">
-              <IconButton
-                size="small"
-                sx={{
-                  border: '1px solid #E8DFF5',
-                  bgcolor: '#FAF8FD',
-                  p: 0.5,
-                  color: brandColors.royalIndigo,
-                }}
-              >
-                <NotificationsIcon sx={{ fontSize: 17 }} />
-              </IconButton>
-            </Tooltip>
+            <NotificationsBell />
 
             {/* User Dropdown Menu */}
             <Menu
@@ -391,6 +366,9 @@ export const AppLayout: React.FC = () => {
         open={importDialogOpen}
         onClose={() => setImportDialogOpen(false)}
       />
+
+      {/* Aussie AI Assistant */}
+      <AussieChatWidget />
     </Box>
   );
 };

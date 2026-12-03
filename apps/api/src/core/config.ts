@@ -30,4 +30,8 @@ export const config = {
     email: process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase() || '',
     password: process.env.SEED_ADMIN_PASSWORD?.trim() || '',
   },
+  gemini: {
+    apiKey: process.env.GEMINI_API_KEY?.trim() || '',
+    model: process.env.GEMINI_MODEL?.trim() || 'gemini-flash-latest',
+  },
 };

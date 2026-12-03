@@ -11,6 +11,7 @@ import dealRoutes from './modules/deals/deal.routes.js';
 import activityRoutes from './modules/activities/activity.routes.js';
 import reportRoutes from './modules/reports/report.routes.js';
 import importRoutes from './modules/import-export/import.routes.js';
+import assistantRoutes from './modules/assistant/assistant.routes.js';
 import { ensureStaticAdmin } from './modules/auth/auth.controller.js';
 
 export const app = express();
@@ -42,6 +43,7 @@ app.use('/api/v1/deals', dealRoutes);
 app.use('/api/v1/activities', activityRoutes);
 app.use('/api/v1/reports', reportRoutes);
 app.use('/api/v1/import', importRoutes);
+app.use('/api/v1/assistant', assistantRoutes);
 
 // Global Error Handler
 app.use((err: any, req: Request, res: Response, next: any) => {
