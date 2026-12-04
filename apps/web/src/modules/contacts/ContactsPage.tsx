@@ -855,14 +855,14 @@ export const ContactsPage: React.FC = () => {
             </TextField>
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2.5 }}>
-            <Button onClick={() => setAddOpen(false)} color="inherit">
+            <Button onClick={() => setAddOpen(false)} disabled={addLoading} color="inherit">
               Cancel
             </Button>
             <Button
               type="submit"
               variant="contained"
               disabled={addLoading}
-              sx={{ bgcolor: brandColors.electricViolet, '&:hover': { bgcolor: brandColors.royalIndigo } }}
+              sx={{ minWidth: 140, bgcolor: brandColors.electricViolet, '&:hover': { bgcolor: brandColors.royalIndigo } }}
             >
               {addLoading ? <CircularProgress size={20} color="inherit" /> : 'Create Contact'}
             </Button>

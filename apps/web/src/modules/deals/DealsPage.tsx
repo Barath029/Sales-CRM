@@ -140,6 +140,8 @@ export const DealsPage: React.FC = () => {
   const [closeChoiceDeal, setCloseChoiceDeal] = useState<any | null>(null);
   const [cheerBanner, setCheerBanner] = useState<{ dealName: string; amount: number } | null>(null);
   const [closedDealsOpen, setClosedDealsOpen] = useState(false);
+  const [closedDealsSort, setClosedDealsSort] = useState<'newest' | 'highest' | 'lowest'>('newest');
+  const [closedDealFilterId, setClosedDealFilterId] = useState<string>('');
   const migratedFinalStageRef = useRef(false);
   const boardScrollRef = useRef<HTMLDivElement>(null);
   const panStateRef = useRef<{ active: boolean; startX: number; scrollLeft: number }>({
@@ -2307,14 +2309,14 @@ export const DealsPage: React.FC = () => {
             />
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2.5 }}>
-            <Button onClick={() => setAddOpen(false)} color="inherit" sx={{ textTransform: 'none' }}>
+            <Button onClick={() => setAddOpen(false)} disabled={addLoading} color="inherit" sx={{ textTransform: 'none' }}>
               Cancel
             </Button>
             <Button
               type="submit"
               variant="contained"
               disabled={addLoading}
-              sx={{ bgcolor: brandColors.electricViolet, '&:hover': { bgcolor: brandColors.royalIndigo }, textTransform: 'none' }}
+              sx={{ minWidth: 124, bgcolor: brandColors.electricViolet, '&:hover': { bgcolor: brandColors.royalIndigo }, textTransform: 'none' }}
             >
               {addLoading ? <CircularProgress size={20} color="inherit" /> : 'Create Deal'}
             </Button>
@@ -2589,16 +2591,20 @@ export const DealsPage: React.FC = () => {
         anchor="right"
         open={closedDealsOpen}
         onClose={() => setClosedDealsOpen(false)}
+        sx={{ zIndex: 1400 }}
         PaperProps={{
           sx: {
             width: { xs: '100%', sm: 460 },
             bgcolor: '#FFFFFF',
             borderLeft: `1px solid ${brandColors.pastelLilac}`,
             p: 2.5,
+            display: 'flex',
+            flexDirection: 'column',
+            height: '100%',
           },
         }}
       >
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5, flexShrink: 0 }}>
           <Box>
             <Typography variant="h6" fontWeight={800} color={brandColors.midnight}>
               Closed & Completed Deals
@@ -2608,11 +2614,45 @@ export const DealsPage: React.FC = () => {
             </Typography>
           </Box>
           <IconButton size="small" onClick={() => setClosedDealsOpen(false)}>
-            <MoreIcon sx={{ display: 'none' }} />
             <BackIcon fontSize="small" />
           </IconButton>
         </Box>
-        <Divider sx={{ mb: 2 }} />
+
+        {/* Dropdown Controls for High Volume of Closed Deals */}
+        {closedWonDeals.length > 0 && (
+          <Box sx={{ display: 'flex', gap: 1, mb: 1.5, flexShrink: 0 }}>
+            <TextField
+              select
+              size="small"
+              label="Select / Jump to Deal"
+              value={closedDealFilterId}
+              onChange={(e) => setClosedDealFilterId(e.target.value)}
+              sx={{ flex: 1.4 }}
+            >
+              <MenuItem value="">All Closed Deals ({closedWonDeals.length})</MenuItem>
+              {closedWonDeals.map((cd) => (
+                <MenuItem key={cd.id} value={cd.id}>
+                  {cd.name} — {formatCurrency(cd.amount || 0)}
+                </MenuItem>
+              ))}
+            </TextField>
+
+            <TextField
+              select
+              size="small"
+              label="Sort"
+              value={closedDealsSort}
+              onChange={(e) => setClosedDealsSort(e.target.value as any)}
+              sx={{ flex: 1 }}
+            >
+              <MenuItem value="newest">Newest</MenuItem>
+              <MenuItem value="highest">Highest Value</MenuItem>
+              <MenuItem value="lowest">Lowest Value</MenuItem>
+            </TextField>
+          </Box>
+        )}
+
+        <Divider sx={{ mb: 1.5, flexShrink: 0 }} />
         {closedWonDeals.length === 0 ? (
           <Box sx={{ textAlign: 'center', py: 6, bgcolor: '#F8FAFC', borderRadius: 2, border: '1px dashed #CBD5E1' }}>
             <Typography variant="body2" color="text.secondary" fontWeight={600}>
@@ -2620,48 +2660,70 @@ export const DealsPage: React.FC = () => {
             </Typography>
           </Box>
         ) : (
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.2, overflowY: 'auto' }}>
-            {closedWonDeals.map((cd) => (
-              <Card
-                key={cd.id}
-                sx={{
-                  p: 1.5,
-                  border: '1px solid #BBF7D0',
-                  borderLeft: '4px solid #16A34A',
-                  bgcolor: '#F0FDF4',
-                }}
-              >
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1 }}>
-                  <Box>
-                    <Typography variant="subtitle2" fontWeight={800} color={brandColors.midnight}>
-                      {cd.name}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      {cd.companyName || cd.contactName || 'Completed Deal'}
+          <Box
+            sx={{
+              flex: 1,
+              minHeight: 0,
+              overflowY: 'auto',
+              pr: 0.5,
+              pb: 2,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 1.2,
+              '&::-webkit-scrollbar': { width: 6 },
+              '&::-webkit-scrollbar-thumb': { bgcolor: brandColors.pastelLilac, borderRadius: 3 },
+            }}
+          >
+            {closedWonDeals
+              .filter((cd) => !closedDealFilterId || cd.id === closedDealFilterId)
+              .slice()
+              .sort((a, b) => {
+                if (closedDealsSort === 'highest') return Number(b.amount || 0) - Number(a.amount || 0);
+                if (closedDealsSort === 'lowest') return Number(a.amount || 0) - Number(b.amount || 0);
+                return new Date(b.closedAt || b.updatedAt || 0).getTime() - new Date(a.closedAt || a.updatedAt || 0).getTime();
+              })
+              .map((cd) => (
+                <Card
+                  key={cd.id}
+                  sx={{
+                    flexShrink: 0,
+                    p: 1.6,
+                    border: '1px solid #BBF7D0',
+                    borderLeft: '4px solid #16A34A',
+                    bgcolor: '#F0FDF4',
+                  }}
+                >
+                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1 }}>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography variant="subtitle2" fontWeight={800} color={brandColors.midnight} noWrap>
+                        {cd.name}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary" noWrap display="block">
+                        {cd.companyName || cd.contactName || 'Completed Deal'}
+                      </Typography>
+                    </Box>
+                    <Typography variant="subtitle2" fontWeight={800} color="#15803D" sx={{ flexShrink: 0 }}>
+                      {formatCurrency(cd.amount || 0)}
                     </Typography>
                   </Box>
-                  <Typography variant="subtitle2" fontWeight={800} color="#15803D">
-                    {formatCurrency(cd.amount || 0)}
-                  </Typography>
-                </Box>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 1 }}>
-                  <Typography variant="caption" color="text.secondary">
-                    Closed: {cd.closedAt ? cd.closedAt.split('T')[0] : 'Recently'}
-                  </Typography>
-                  <Button
-                    size="small"
-                    onClick={() => {
-                      const firstOpen = visibleStages[0]?.id || 'new';
-                      executeMove(cd.id, firstOpen);
-                      setClosedDealsOpen(false);
-                    }}
-                    sx={{ fontSize: '0.7rem', py: 0.1, color: brandColors.electricViolet }}
-                  >
-                    Reopen to Pipeline
-                  </Button>
-                </Box>
-              </Card>
-            ))}
+                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 1.2, pt: 0.8, borderTop: '1px dashed #BBF7D0' }}>
+                    <Typography variant="caption" color="text.secondary" fontWeight={600}>
+                      Closed: {cd.closedAt ? cd.closedAt.split('T')[0] : 'Recently'}
+                    </Typography>
+                    <Button
+                      size="small"
+                      onClick={() => {
+                        const firstOpen = visibleStages[0]?.id || 'new';
+                        executeMove(cd.id, firstOpen);
+                        setClosedDealsOpen(false);
+                      }}
+                      sx={{ fontSize: '0.72rem', py: 0.2, px: 1, color: brandColors.electricViolet, fontWeight: 700 }}
+                    >
+                      Reopen to Pipeline
+                    </Button>
+                  </Box>
+                </Card>
+              ))}
           </Box>
         )}
       </Drawer>
