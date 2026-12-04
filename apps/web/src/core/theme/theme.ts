@@ -173,6 +173,16 @@ export const theme = createTheme({
             backgroundColor: brandColors.tintMist,
           },
         },
+        textInherit: {
+          border: '1px solid transparent',
+          '&:hover': {
+            backgroundColor: '#FEF2F2',
+            color: '#DC2626',
+            borderColor: '#FCA5A5',
+            boxShadow: '0 0 0 3px rgba(239, 68, 68, 0.18), 0 4px 12px rgba(220, 38, 38, 0.16)',
+            transform: 'translateY(-1px)',
+          },
+        },
       },
     },
     MuiCard: {

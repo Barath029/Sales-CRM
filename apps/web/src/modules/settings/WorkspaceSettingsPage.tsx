@@ -312,38 +312,15 @@ export const WorkspaceSettingsPage: React.FC = () => {
         </TableContainer>
       </Card>
 
-      {/* Account Security & Console Protections */}
+      {/* Account Security */}
       <Card sx={{ mb: 3.5, border: '1px solid #ECE4F7' }}>
         <CardHeader
-          title="Account Security & Protection"
-          subheader="Manage your password and view active security firewalls"
+          title="Account Security"
+          subheader="Update your account password"
           titleTypographyProps={{ variant: 'h6', fontWeight: 700, color: brandColors.midnight }}
         />
         <Divider sx={{ borderColor: '#ECE4F7' }} />
         <CardContent sx={{ p: 3 }}>
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2.5 }}>
-            {[
-              'JWT Bearer Auth',
-              'Supabase SSL/TLS',
-              'API & Auth Rate Limiting',
-              'CSP & Security Headers',
-              'Console Self-XSS Shield',
-            ].map((badge) => (
-              <Chip
-                key={badge}
-                label={badge}
-                size="small"
-                sx={{
-                  bgcolor: '#F0FDF4',
-                  color: '#166534',
-                  border: '1px solid #BBF7D0',
-                  fontWeight: 600,
-                  fontSize: '0.72rem',
-                }}
-              />
-            ))}
-          </Box>
-
           {pwError && (
             <Alert severity="error" sx={{ mb: 2, borderRadius: 2 }}>
               {pwError}

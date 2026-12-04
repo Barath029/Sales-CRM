@@ -160,6 +160,7 @@ export const CompanyDetailPage: React.FC = () => {
                   </Typography>
                   <Typography variant="body2" color={brandColors.midnight} fontWeight={500}>
                     {company.ownerName || 'Unassigned'}
+                    {company.custom?.ownerType ? ` • ${company.custom.ownerType}` : ''}
                   </Typography>
                 </Box>
 

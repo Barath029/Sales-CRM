@@ -30,6 +30,7 @@ import {
   Avatar,
   useTheme,
   useMediaQuery,
+  MenuItem,
 } from '@mui/material';
 import {
   Search as SearchIcon,
@@ -89,13 +90,23 @@ export const CompaniesPage: React.FC = () => {
   const [domain, setDomain] = useState('');
   const [industry, setIndustry] = useState('');
   const [phone, setPhone] = useState('');
-  const [size, setSize] = useState('10-50');
+  const [size, setSize] = useState('');
+  const [ownerId, setOwnerId] = useState('');
+  const [ownerType, setOwnerType] = useState('');
+  const [members, setMembers] = useState<any[]>([]);
   const [addLoading, setAddLoading] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
 
   useEffect(() => {
     fetchCompanies();
   }, [search]);
+
+  useEffect(() => {
+    api
+      .get('/workspaces/members')
+      .then((res) => setMembers(res.data.members || []))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (searchParams.get('quickAdd') === '1') {
@@ -138,7 +149,9 @@ export const CompaniesPage: React.FC = () => {
         domain,
         industry,
         phone,
-        size,
+        size: size.trim() || undefined,
+        ownerId: ownerId || undefined,
+        custom: ownerType.trim() ? { ownerType: ownerType.trim() } : undefined,
       });
 
       setAddOpen(false);
@@ -159,7 +172,9 @@ export const CompaniesPage: React.FC = () => {
     setDomain('');
     setIndustry('');
     setPhone('');
-    setSize('10-50');
+    setSize('');
+    setOwnerId('');
+    setOwnerType('');
     setAddError(null);
   };
 
@@ -706,6 +721,40 @@ export const CompaniesPage: React.FC = () => {
               size="small"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
+            />
+
+            <TextField
+              label="Number of Employees"
+              fullWidth
+              size="small"
+              value={size}
+              onChange={(e) => setSize(e.target.value)}
+              placeholder="e.g. 25 or 50-100"
+            />
+
+            <TextField
+              select
+              label="Account Owner"
+              fullWidth
+              size="small"
+              value={ownerId}
+              onChange={(e) => setOwnerId(e.target.value)}
+            >
+              <MenuItem value="">Current User (Default)</MenuItem>
+              {members.map((m) => (
+                <MenuItem key={m.id} value={m.id}>
+                  {m.name} ({m.role})
+                </MenuItem>
+              ))}
+            </TextField>
+
+            <TextField
+              label="Account Owner Type"
+              fullWidth
+              size="small"
+              value={ownerType}
+              onChange={(e) => setOwnerType(e.target.value)}
+              placeholder="e.g. Account Executive, Sales Manager, Partner"
             />
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2.5 }}>

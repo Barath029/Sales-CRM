@@ -203,19 +203,19 @@ export const ActivityCalendarView: React.FC<ActivityCalendarViewProps> = ({
 
         if (closedDay < targetDay) {
           dealStatus = 'closed_prior';
-          title = `Closed Prior: ${deal.name}`;
-          timeLabel = 'Completed Prior to Timeline';
-          subtitle = 'Deal completed & closed prior to mentioned timeline';
+          title = `Completed Prior: ${deal.name}`;
+          timeLabel = 'Prior to mentioned timeline';
+          subtitle = undefined;
         } else if (closedDay === targetDay) {
           dealStatus = 'closed_ontime';
-          title = `Closed On Time: ${deal.name}`;
-          timeLabel = 'Completed on Timeline';
-          subtitle = 'Deal completed & closed as per mentioned timeline';
+          title = `Completed On Time: ${deal.name}`;
+          timeLabel = 'On mentioned timeline';
+          subtitle = undefined;
         } else {
           dealStatus = 'closed_late';
-          title = `Closed Late: ${deal.name}`;
-          timeLabel = 'Completed After Timeline';
-          subtitle = 'Deal completed & closed after mentioned timeline';
+          title = `Completed Late: ${deal.name}`;
+          timeLabel = 'After mentioned timeline';
+          subtitle = undefined;
         }
       }
 
