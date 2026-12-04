@@ -6,3 +6,4 @@ build/
 *.log
 .DS_Store
 .turbo/
+Docs&Pdf/
