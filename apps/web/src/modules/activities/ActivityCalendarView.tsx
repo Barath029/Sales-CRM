@@ -39,6 +39,7 @@ export interface CalendarEvent {
   contactName?: string;
   dealName?: string;
   amount?: number;
+  dealStatus?: 'open' | 'closed_prior' | 'closed_ontime' | 'closed_late';
 }
 
 interface ActivityCalendarViewProps {
@@ -77,8 +78,28 @@ const DEAL_CLOSE_STYLE = {
   text: brandColors.royalIndigo,
 };
 
+const DEAL_CLOSED_EARLY_STYLE = {
+  bg: '#DCFCE7',
+  border: '#16A34A',
+  text: '#15803D',
+};
+
+const DEAL_CLOSED_LATE_STYLE = {
+  bg: '#FFEDD5',
+  border: '#F97316',
+  text: '#C2410C',
+};
+
 function getEventStyle(ev: CalendarEvent) {
-  if (ev.kind === 'deal_closing') return DEAL_CLOSE_STYLE;
+  if (ev.kind === 'deal_closing') {
+    if (ev.dealStatus === 'closed_prior' || ev.dealStatus === 'closed_ontime') {
+      return DEAL_CLOSED_EARLY_STYLE;
+    }
+    if (ev.dealStatus === 'closed_late') {
+      return DEAL_CLOSED_LATE_STYLE;
+    }
+    return DEAL_CLOSE_STYLE;
+  }
   return PRIORITY_STYLES[ev.priority] || PRIORITY_STYLES.medium;
 }
 
@@ -164,19 +185,54 @@ export const ActivityCalendarView: React.FC<ActivityCalendarViewProps> = ({
       if (!deal.expectedClose) continue;
       const d = new Date(deal.expectedClose);
       if (Number.isNaN(d.getTime())) continue;
+
+      const isClosed = deal.stageId === 'won' || deal.stageId === 'lost' || Boolean(deal.closedAt);
+      let title = `Close: ${deal.name}`;
+      let timeLabel = 'Closing Target';
+      let subtitle: string | undefined = deal.stageId ? `Stage: ${String(deal.stageId).replace(/_/g, ' ')}` : undefined;
+      let dealStatus: CalendarEvent['dealStatus'] = 'open';
+
+      if (isClosed) {
+        const targetDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+        const closedDateObj = deal.closedAt ? new Date(deal.closedAt) : new Date();
+        const closedDay = new Date(
+          closedDateObj.getFullYear(),
+          closedDateObj.getMonth(),
+          closedDateObj.getDate()
+        ).getTime();
+
+        if (closedDay < targetDay) {
+          dealStatus = 'closed_prior';
+          title = `Closed Prior: ${deal.name}`;
+          timeLabel = 'Completed Prior to Timeline';
+          subtitle = 'Deal completed & closed prior to mentioned timeline';
+        } else if (closedDay === targetDay) {
+          dealStatus = 'closed_ontime';
+          title = `Closed On Time: ${deal.name}`;
+          timeLabel = 'Completed on Timeline';
+          subtitle = 'Deal completed & closed as per mentioned timeline';
+        } else {
+          dealStatus = 'closed_late';
+          title = `Closed Late: ${deal.name}`;
+          timeLabel = 'Completed After Timeline';
+          subtitle = 'Deal completed & closed after mentioned timeline';
+        }
+      }
+
       pushEvent({
         id: `deal-${deal.id || deal._id}`,
         kind: 'deal_closing',
         category: 'deals',
-        title: `Close: ${deal.name}`,
-        subtitle: deal.stageId ? `Stage: ${String(deal.stageId).replace(/_/g, ' ')}` : undefined,
+        title,
+        subtitle,
         dateKey: toLocalDateKey(d),
-        timeLabel: 'Closing Target',
+        timeLabel,
         hour: 9,
         sortTime: d.getTime(),
         priority: 'high',
         companyName: deal.companyName,
         amount: deal.amount,
+        dealStatus,
       });
     }
 
@@ -729,11 +785,16 @@ export const ActivityCalendarView: React.FC<ActivityCalendarViewProps> = ({
                         <Typography variant="caption" fontWeight={700} color={s.text} display="block">
                           {ev.title}
                         </Typography>
-                        <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.68rem' }}>
+                        <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.68rem', display: 'block' }}>
                           {ev.timeLabel}
                           {ev.amount !== undefined ? ` · ${formatCurrency(ev.amount, workspace?.currency)}` : ''}
                           {ev.companyName ? ` · ${ev.companyName}` : ''}
                         </Typography>
+                        {ev.kind === 'deal_closing' && ev.subtitle && (
+                          <Typography variant="caption" sx={{ fontSize: '0.66rem', color: s.text, fontWeight: 600, display: 'block', mt: 0.2 }}>
+                            {ev.subtitle}
+                          </Typography>
+                        )}
                       </Box>
                       {ev.kind === 'activity' && (
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.2, flexShrink: 0 }}>

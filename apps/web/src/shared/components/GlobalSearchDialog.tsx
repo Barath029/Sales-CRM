@@ -51,12 +51,14 @@ export const GlobalSearchDialog: React.FC<GlobalSearchDialogProps> = ({ open, on
   const [results, setResults] = useState<SearchResultItem[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
 
-  const quickActions: SearchResultItem[] = [
-    { id: 'act-deals', category: 'action', title: 'Go to Pipelines', subtitle: 'View Kanban board & deals', path: '/deals' },
-    { id: 'act-contacts', category: 'action', title: 'Go to Contacts', subtitle: 'Manage leads & customers', path: '/contacts' },
-    { id: 'act-companies', category: 'action', title: 'Go to Companies', subtitle: 'Browse accounts & organizations', path: '/companies' },
-    { id: 'act-activities', category: 'action', title: 'Go to Activities', subtitle: 'Tasks, calls & calendar', path: '/activities' },
-    { id: 'act-reports', category: 'action', title: 'Go to Reports', subtitle: 'Pipeline analytics & forecast', path: '/reports' },
+  const quickActions: Array<SearchResultItem & { keywords?: string }> = [
+    { id: 'act-today', category: 'action', title: 'Today Dashboard', subtitle: 'Daily overview, tasks & active deals', badge: 'Module', path: '/', keywords: 'today home dashboard overview' },
+    { id: 'act-deals', category: 'action', title: 'Pipelines & Deals', subtitle: 'View Kanban board, closed deals & templates', badge: 'Module', path: '/deals', keywords: 'pipelines deals kanban board closed won' },
+    { id: 'act-contacts', category: 'action', title: 'Contacts', subtitle: 'Manage leads & customer relationships', badge: 'Module', path: '/contacts', keywords: 'contacts leads customers people' },
+    { id: 'act-companies', category: 'action', title: 'Companies', subtitle: 'Browse accounts & organizations', badge: 'Module', path: '/companies', keywords: 'companies accounts organizations' },
+    { id: 'act-activities', category: 'action', title: 'Activities', subtitle: 'Tasks, calls, meetings & calendar', badge: 'Module', path: '/activities', keywords: 'activities tasks calls meetings calendar events' },
+    { id: 'act-reports', category: 'action', title: 'Reports & Analytics', subtitle: 'Pipeline analytics, funnel & forecast', badge: 'Module', path: '/reports', keywords: 'reports analytics dashboard forecast' },
+    { id: 'act-settings', category: 'action', title: 'Workspace Settings', subtitle: 'Configure workspace, currency & team', badge: 'Module', path: '/settings', keywords: 'settings workspace team preferences' },
   ];
 
   useEffect(() => {
@@ -89,6 +91,17 @@ export const GlobalSearchDialog: React.FC<GlobalSearchDialogProps> = ({ open, on
 
         const items: SearchResultItem[] = [];
         const qLower = trimmed.toLowerCase();
+
+        // Match CRM modules & quick navigation
+        quickActions.forEach((mod) => {
+          if (
+            mod.title.toLowerCase().includes(qLower) ||
+            mod.subtitle?.toLowerCase().includes(qLower) ||
+            mod.keywords?.toLowerCase().includes(qLower)
+          ) {
+            items.push(mod);
+          }
+        });
 
         if (dealsRes.status === 'fulfilled') {
           const matchedDeals = (dealsRes.value.data.deals || [])
@@ -139,7 +152,13 @@ export const GlobalSearchDialog: React.FC<GlobalSearchDialogProps> = ({ open, on
 
         if (activitiesRes.status === 'fulfilled') {
           const matchedActs = (activitiesRes.value.data.activities || [])
-            .filter((a: any) => a.subject?.toLowerCase().includes(qLower))
+            .filter(
+              (a: any) =>
+                a.subject?.toLowerCase().includes(qLower) ||
+                a.type?.toLowerCase().includes(qLower) ||
+                a.companyName?.toLowerCase().includes(qLower) ||
+                a.contactName?.toLowerCase().includes(qLower)
+            )
             .slice(0, 4);
           matchedActs.forEach((a: any) => {
             items.push({
