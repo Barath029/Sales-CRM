@@ -28,12 +28,21 @@ import {
   Alert,
   InputBase,
   Collapse,
+  Popover,
+  Switch,
+  FormControlLabel,
+  LinearProgress,
+  Avatar,
+  Drawer,
 } from '@mui/material';
 import {
   Add as AddIcon,
   ViewKanban as BoardIcon,
   TableRows as TableIcon,
+  GridView as GridIcon,
+  Tune as GridSettingsIcon,
   Person as PersonIcon,
+  Business as BusinessIcon,
   MoreHoriz as MoreIcon,
   CalendarToday as CalendarIcon,
   ChevronLeft as CollapseIcon,
@@ -54,21 +63,33 @@ import {
   ArrowUpward as MoveUpIcon,
   ArrowDownward as MoveDownIcon,
 } from '@mui/icons-material';
+import { useSearchParams } from 'react-router-dom';
 import api from '../../core/api/client';
 import { brandColors } from '../../core/theme/theme';
 import { useAuth } from '../../core/auth/AuthContext';
 import { formatCurrency as formatCurrencyValue } from '../../core/utils/currency';
 import { BulkImportDialog } from '../../shared/components/BulkImportDialog';
 import { PIPELINE_TEMPLATES, PipelineTemplate } from './pipelineTemplates';
+import { DealDetailDrawer } from './DealDetailDrawer';
 
 export const DealsPage: React.FC = () => {
   const { workspace } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [deals, setDeals] = useState<any[]>([]);
   const [metrics, setMetrics] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [viewMode, setViewMode] = useState<'board' | 'table'>('board');
+  const [viewMode, setViewMode] = useState<'board' | 'grid' | 'table'>('board');
   const [importOpen, setImportOpen] = useState(false);
+  const [dealSearch, setDealSearch] = useState('');
+  const [inspectedDeal, setInspectedDeal] = useState<any | null>(null);
+
+  // Interactive Grid & Board Settings Panel
+  const [gridSettingsAnchor, setGridSettingsAnchor] = useState<null | HTMLElement>(null);
+  const [columnDensity, setColumnDensity] = useState<'compact' | 'comfortable' | 'wide'>('comfortable');
+  const [cardDensity, setCardDensity] = useState<'detailed' | 'compact'>('detailed');
+  const [showClosedStages, setShowClosedStages] = useState(false);
+  const [showStageProgress, setShowStageProgress] = useState(true);
 
   // Pipelines state from API
   const [pipelines, setPipelines] = useState<any[]>([]);
@@ -114,6 +135,11 @@ export const DealsPage: React.FC = () => {
   const [gatingCloseDate, setGatingCloseDate] = useState('');
   const [moveError, setMoveError] = useState<string | null>(null);
 
+  // Last-stage completion / discard dialog + minimal cheer animation + Closed Deals drawer
+  const [closeChoiceDeal, setCloseChoiceDeal] = useState<any | null>(null);
+  const [cheerBanner, setCheerBanner] = useState<{ dealName: string; amount: number } | null>(null);
+  const [closedDealsOpen, setClosedDealsOpen] = useState(false);
+
   // Drag & drop state
   const [draggedDealId, setDraggedDealId] = useState<string | null>(null);
   const [dragOverStageId, setDragOverStageId] = useState<string | null>(null);
@@ -123,6 +149,14 @@ export const DealsPage: React.FC = () => {
     fetchDeals();
     fetchCompanies();
   }, []);
+
+  useEffect(() => {
+    if (searchParams.get('quickAdd') === '1') {
+      setAddOpen(true);
+      searchParams.delete('quickAdd');
+      setSearchParams(searchParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     const onImported = () => {
@@ -443,6 +477,17 @@ export const DealsPage: React.FC = () => {
         expectedClose: closeDate,
       });
       setMoveOpen(false);
+      const isWonTarget =
+        stage === 'won' ||
+        wonStageIds.has(stage) ||
+        allWonStageIds.has(stage);
+      if (isWonTarget) {
+        const closedDeal = previousDeals.find((d) => d.id === id);
+        if (closedDeal) {
+          setCheerBanner({ dealName: closedDeal.name, amount: Number(closedDeal.amount || 0) });
+          setTimeout(() => setCheerBanner(null), 4500);
+        }
+      }
       fetchDeals();
     } catch (err: any) {
       setDeals(previousDeals);
@@ -451,6 +496,16 @@ export const DealsPage: React.FC = () => {
   };
 
   const formatCurrency = (val: number) => formatCurrencyValue(val, workspace?.currency);
+
+  const handleAdvanceDeal = (deal: any) => {
+    const visIdx = visibleStages.findIndex((s: any) => s.id === deal.stageId);
+    // If deal is already in the last visible stage OR advancing from the stage right before the final stage -> complete immediately
+    if (visIdx === -1 || visIdx >= visibleStages.length - 2) {
+      executeMove(deal.id, 'won');
+      return;
+    }
+    handleOpenMove(deal, visibleStages[visIdx + 1].id);
+  };
 
   // Current active stages (from active pipeline or fallback)
   const currentStages = activePipeline?.stages?.map((s: any) => ({
@@ -476,26 +531,44 @@ export const DealsPage: React.FC = () => {
   const wonStageIds = new Set<string>(
     currentStages.filter((s: any) => s.type === 'won' || s.id === 'won').map((s: any) => s.id)
   );
+  const allWonStageIds = new Set<string>(['won']);
+  pipelines.forEach((p: any) => {
+    (p.stages || []).forEach((s: any) => {
+      if (s.type === 'won' || s.id === 'won') allWonStageIds.add(s.id);
+    });
+  });
+  const closedWonDeals = deals.filter((d) => allWonStageIds.has(d.stageId));
+  const closedWonTotal = closedWonDeals.reduce((sum, d) => sum + Number(d.amount || 0), 0);
+
   const lostStageIds = new Set<string>(
     currentStages.filter((s: any) => s.type === 'lost' || s.id === 'lost').map((s: any) => s.id)
   );
 
-  // Visible Kanban columns based on filterMode
+  // Visible Kanban columns: never show Won/Completed stage on the board; they live in "Closed Deals" header section
   const visibleStages = currentStages.filter((s: any) => {
-    if (filterMode === 'open') return !wonStageIds.has(s.id) && !lostStageIds.has(s.id);
-    if (filterMode === 'won') return wonStageIds.has(s.id);
+    if (wonStageIds.has(s.id)) return false;
+    if (filterMode === 'open') return !lostStageIds.has(s.id);
     if (filterMode === 'lost') return lostStageIds.has(s.id);
+    if (!showClosedStages && lostStageIds.has(s.id)) return false;
     return true;
   });
 
   const activeStageIds = new Set<string>(currentStages.map((s: any) => s.id));
 
-  // Filtered Deals (scoped to active pipeline stages + filterMode)
+  // Filtered Deals (scoped to active open/lost pipeline stages + filterMode + dealSearch)
   const filteredDeals = deals.filter((d) => {
+    if (allWonStageIds.has(d.stageId)) return false;
     if (!activeStageIds.has(d.stageId)) return false;
-    if (filterMode === 'open') return !wonStageIds.has(d.stageId) && !lostStageIds.has(d.stageId);
-    if (filterMode === 'won') return wonStageIds.has(d.stageId);
+    if (filterMode === 'open') return !lostStageIds.has(d.stageId);
     if (filterMode === 'lost') return lostStageIds.has(d.stageId);
+    if (dealSearch.trim()) {
+      const q = dealSearch.toLowerCase();
+      const match =
+        d.name?.toLowerCase().includes(q) ||
+        d.companyName?.toLowerCase().includes(q) ||
+        d.contactName?.toLowerCase().includes(q);
+      if (!match) return false;
+    }
     return true;
   }).sort((a, b) => {
     if (sortBy === 'amount') return (b.amount || 0) - (a.amount || 0);
@@ -504,6 +577,17 @@ export const DealsPage: React.FC = () => {
   });
 
   const filteredTotal = filteredDeals.reduce((sum, d) => sum + Number(d.amount || 0), 0);
+  const stageProbMap = new Map<string, number>(
+    currentStages.map((s: any) => [s.id, Number(s.probability ?? (s.type === 'won' ? 100 : s.type === 'lost' ? 0 : 25))])
+  );
+  const weightedForecast = filteredDeals.reduce(
+    (sum, d) => sum + Number(d.amount || 0) * ((stageProbMap.get(d.stageId) || 0) / 100),
+    0
+  );
+  const wonCount = deals.filter((d) => activeStageIds.has(d.stageId) && wonStageIds.has(d.stageId)).length;
+  const totalInPipe = deals.filter((d) => activeStageIds.has(d.stageId)).length;
+  const pipeWinRate = totalInPipe > 0 ? Math.round((wonCount / totalInPipe) * 100) : 0;
+  const columnWidth = columnDensity === 'compact' ? 245 : columnDensity === 'wide' ? 340 : 290;
 
   // Filtered Templates by search query
   const teamTemplates = PIPELINE_TEMPLATES.filter(
@@ -520,11 +604,11 @@ export const DealsPage: React.FC = () => {
       {/* ============================================================== */}
       <Box
         sx={{
-          width: pipelineRailOpen ? (templateMode ? 240 : 215) : 0,
+          width: templateMode && pipelineRailOpen ? 240 : 0,
           transition: 'width 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-          bgcolor: templateMode ? '#0F172A' : '#FFFFFF',
-          color: templateMode ? '#FFFFFF' : brandColors.midnight,
-          borderRight: pipelineRailOpen ? '1px solid #ECE4F7' : 'none',
+          bgcolor: '#0F172A',
+          color: '#FFFFFF',
+          borderRight: templateMode && pipelineRailOpen ? '1px solid #1E293B' : 'none',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
@@ -840,151 +924,406 @@ export const DealsPage: React.FC = () => {
           </Alert>
         )}
 
-        {/* Top Control Bar in Active Kanban mode */}
+        {/* Top Pipeline Command Header (Full-Width Modern Layout) */}
         {!templateMode && (
-          <Box
+          <Card
             sx={{
-              py: 0.8,
-              px: 1,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              borderBottom: '1px solid #ECE4F7',
-              bgcolor: '#FFFFFF',
-              borderRadius: 2,
-              mb: 1.2,
+              mb: 1.5,
+              borderRadius: 3,
+              border: `1px solid ${brandColors.pastelLilac}`,
+              bgcolor: 'rgba(255, 255, 255, 0.88)',
+              backdropFilter: 'blur(12px)',
+              boxShadow: '0 4px 20px rgba(2, 132, 199, 0.06)',
+              overflow: 'visible',
             }}
           >
-            {/* Left: Expand pipeline rail button + All Deals filter pill */}
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              {!pipelineRailOpen && (
-                <Tooltip title="Expand Pipelines">
-                  <IconButton size="small" onClick={() => setPipelineRailOpen(true)} sx={{ p: 0.5, border: '1px solid #ECE4F7' }}>
-                    <ExpandIcon sx={{ fontSize: 16 }} />
-                  </IconButton>
-                </Tooltip>
-              )}
+            {/* Row 1: Horizontal Pipeline Switcher Pills + Live Analytics Strip */}
+            <Box
+              sx={{
+                px: 2,
+                py: 1.1,
+                borderBottom: '1px solid #F1F5F9',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 1.2,
+              }}
+            >
+              {/* Pipeline Switcher Pills */}
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8, flexWrap: 'wrap' }}>
+                {pipelines.map((p) => {
+                  const pId = p._id || p.id;
+                  const isActive = (activePipeline?._id || activePipeline?.id) === pId || (!activePipeline && p.isDefault);
+                  const pStageIds = new Set((p.stages || []).map((s: any) => s.id));
+                  const pCount = deals.filter((d) => pStageIds.has(d.stageId)).length;
+                  return (
+                    <Box
+                      key={pId}
+                      onClick={() => setActivePipeline(p)}
+                      sx={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 0.8,
+                        px: 1.4,
+                        py: 0.55,
+                        borderRadius: 2,
+                        cursor: 'pointer',
+                        background: isActive
+                          ? 'linear-gradient(135deg, #0284C7 0%, #38BDF8 70%, #F472B6 100%)'
+                          : '#F8FAFC',
+                        color: isActive ? '#FFFFFF' : brandColors.midnight,
+                        border: isActive ? 'none' : '1px solid #E2E8F0',
+                        boxShadow: isActive ? '0 4px 12px rgba(2, 132, 199, 0.24)' : 'none',
+                        transition: 'all 0.15s ease',
+                        '&:hover': {
+                          borderColor: brandColors.electricViolet,
+                          transform: 'translateY(-1px)',
+                        },
+                        '&:hover .pipe-actions': { opacity: 1 },
+                      }}
+                    >
+                      <Typography variant="body2" fontWeight={700} sx={{ fontSize: '0.78rem' }}>
+                        {p.name}
+                      </Typography>
+                      <Chip
+                        label={pCount}
+                        size="small"
+                        sx={{
+                          height: 18,
+                          fontSize: '0.65rem',
+                          fontWeight: 700,
+                          bgcolor: isActive ? 'rgba(255,255,255,0.22)' : brandColors.tintMist,
+                          color: isActive ? '#FFFFFF' : brandColors.royalIndigo,
+                        }}
+                      />
+                      <Box className="pipe-actions" sx={{ display: 'flex', alignItems: 'center', gap: 0.2, opacity: isActive ? 0.9 : 0.4 }}>
+                        <Tooltip title="Edit pipeline & stages">
+                          <IconButton
+                            size="small"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenEditPipeline(p);
+                            }}
+                            sx={{ p: 0.2, color: isActive ? '#FFFFFF' : brandColors.electricViolet }}
+                          >
+                            <EditIcon sx={{ fontSize: 13 }} />
+                          </IconButton>
+                        </Tooltip>
+                        {pipelines.length > 1 && (
+                          <Tooltip title="Delete pipeline">
+                            <IconButton
+                              size="small"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeletePipeline(pId, p.name);
+                              }}
+                              sx={{ p: 0.2, color: isActive ? '#FFFFFF' : '#DC2626' }}
+                            >
+                              <DeleteIcon sx={{ fontSize: 13 }} />
+                            </IconButton>
+                          </Tooltip>
+                        )}
+                      </Box>
+                    </Box>
+                  );
+                })}
 
-              {/* Filter Dropdown Pill (Bigin-style) */}
-              <Button
-                size="small"
-                variant="outlined"
-                onClick={(e) => setFilterAnchorEl(e.currentTarget)}
-                endIcon={<ArrowDownIcon sx={{ fontSize: 16 }} />}
-                sx={{
-                  bgcolor: '#FAF8FD',
-                  borderColor: brandColors.pastelLilac,
-                  color: brandColors.midnight,
-                  fontSize: '0.76rem',
-                  fontWeight: 700,
-                  textTransform: 'none',
-                  py: 0.3,
-                  px: 1.5,
-                  borderRadius: 2,
-                }}
-              >
-                <FilterIcon sx={{ fontSize: 14, mr: 0.8, color: brandColors.electricViolet }} />
-                {filterMode === 'all' && 'All Deals'}
-                {filterMode === 'open' && 'Open Opportunities'}
-                {filterMode === 'won' && 'Closed Won'}
-                {filterMode === 'lost' && 'Closed Lost'}
-              </Button>
-              <Menu
-                anchorEl={filterAnchorEl}
-                open={Boolean(filterAnchorEl)}
-                onClose={() => setFilterAnchorEl(null)}
-                PaperProps={{ sx: { borderRadius: 2, border: '1px solid #ECE4F7', mt: 0.5 } }}
-              >
-                <MenuItem onClick={() => { setFilterMode('all'); setFilterAnchorEl(null); }} sx={{ fontSize: '0.78rem' }}>All Deals</MenuItem>
-                <MenuItem onClick={() => { setFilterMode('open'); setFilterAnchorEl(null); }} sx={{ fontSize: '0.78rem' }}>Open Opportunities</MenuItem>
-                <MenuItem onClick={() => { setFilterMode('won'); setFilterAnchorEl(null); }} sx={{ fontSize: '0.78rem' }}>Closed Won</MenuItem>
-                <MenuItem onClick={() => { setFilterMode('lost'); setFilterAnchorEl(null); }} sx={{ fontSize: '0.78rem' }}>Closed Lost</MenuItem>
-              </Menu>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<TemplateIcon sx={{ fontSize: 15 }} />}
+                  onClick={() => setTemplateMode(true)}
+                  sx={{
+                    borderStyle: 'dashed',
+                    borderColor: brandColors.pastelLilac,
+                    color: brandColors.electricViolet,
+                    fontSize: '0.74rem',
+                    fontWeight: 700,
+                    py: 0.45,
+                    px: 1.3,
+                    borderRadius: 2,
+                    '&:hover': { bgcolor: brandColors.tintMist, borderColor: brandColors.electricViolet },
+                  }}
+                >
+                  Templates
+                </Button>
+              </Box>
 
-              {/* Active Pipeline Badge & Metrics */}
-              <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: '0.75rem', ml: 1 }}>
-                Pipeline: <strong>{activePipeline?.name || 'Sales Pipeline'}</strong> • Total: <strong>{formatCurrency(filteredTotal)}</strong> ({filteredDeals.length} {filteredDeals.length === 1 ? 'deal' : 'deals'})
-              </Typography>
+              {/* Live Pipeline Analytics Pills */}
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                <Box sx={{ px: 1.3, py: 0.45, borderRadius: 2, bgcolor: '#F0F9FF', border: `1px solid ${brandColors.pastelLilac}` }}>
+                  <Typography variant="caption" color="#64748B" fontWeight={600} sx={{ fontSize: '0.66rem', display: 'block', lineHeight: 1.1 }}>
+                    PIPELINE VALUE
+                  </Typography>
+                  <Typography variant="body2" fontWeight={800} color={brandColors.midnight} sx={{ fontSize: '0.82rem' }}>
+                    {formatCurrency(filteredTotal)}
+                  </Typography>
+                </Box>
+                <Box sx={{ px: 1.3, py: 0.45, borderRadius: 2, bgcolor: '#FDF2F8', border: '1px solid #FBCFE8' }}>
+                  <Typography variant="caption" color="#64748B" fontWeight={600} sx={{ fontSize: '0.66rem', display: 'block', lineHeight: 1.1 }}>
+                    WEIGHTED FORECAST
+                  </Typography>
+                  <Typography variant="body2" fontWeight={800} color="#BE185D" sx={{ fontSize: '0.82rem' }}>
+                    {formatCurrency(weightedForecast)}
+                  </Typography>
+                </Box>
+                <Box sx={{ px: 1.3, py: 0.45, borderRadius: 2, bgcolor: '#F0FDF4', border: '1px solid #BBF7D0' }}>
+                  <Typography variant="caption" color="#64748B" fontWeight={600} sx={{ fontSize: '0.66rem', display: 'block', lineHeight: 1.1 }}>
+                    WIN RATE
+                  </Typography>
+                  <Typography variant="body2" fontWeight={800} color="#15803D" sx={{ fontSize: '0.82rem' }}>
+                    {pipeWinRate}% ({filteredDeals.length} open)
+                  </Typography>
+                </Box>
+                <Button
+                  size="small"
+                  onClick={() => setClosedDealsOpen(true)}
+                  startIcon={<CheckIcon sx={{ fontSize: 15 }} />}
+                  sx={{
+                    px: 1.4,
+                    py: 0.65,
+                    borderRadius: 2,
+                    bgcolor: '#DCFCE7',
+                    color: '#15803D',
+                    border: '1px solid #86EFAC',
+                    fontWeight: 800,
+                    fontSize: '0.76rem',
+                    '&:hover': { bgcolor: '#BBF7D0' },
+                  }}
+                >
+                  Closed Deals ({closedWonDeals.length})
+                </Button>
+              </Box>
             </Box>
 
-            {/* Right Controls */}
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <Button
-                size="small"
-                onClick={(e) => setSortAnchorEl(e.currentTarget)}
-                endIcon={<ArrowDownIcon sx={{ fontSize: 15 }} />}
-                sx={{ color: 'text.secondary', fontSize: '0.72rem', textTransform: 'none', py: 0.3 }}
-              >
-                Sort By: <strong style={{ marginLeft: 4, color: brandColors.midnight }}>
-                  {sortBy === 'created' ? 'Created Time' : sortBy === 'amount' ? 'Deal Value' : 'Close Date'}
-                </strong>
-              </Button>
-              <Menu
-                anchorEl={sortAnchorEl}
-                open={Boolean(sortAnchorEl)}
-                onClose={() => setSortAnchorEl(null)}
-                PaperProps={{ sx: { borderRadius: 2, border: '1px solid #ECE4F7' } }}
-              >
-                <MenuItem onClick={() => { setSortBy('created'); setSortAnchorEl(null); }} sx={{ fontSize: '0.78rem' }}>Created Time</MenuItem>
-                <MenuItem onClick={() => { setSortBy('amount'); setSortAnchorEl(null); }} sx={{ fontSize: '0.78rem' }}>Deal Value</MenuItem>
-                <MenuItem onClick={() => { setSortBy('closeDate'); setSortAnchorEl(null); }} sx={{ fontSize: '0.78rem' }}>Expected Close Date</MenuItem>
-              </Menu>
+            {/* Row 2: Segmented Filter Chips, Search, Grid Settings & 3-Way View Switcher */}
+            <Box
+              sx={{
+                px: 2,
+                py: 0.9,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 1,
+                bgcolor: 'rgba(248, 250, 252, 0.7)',
+              }}
+            >
+              {/* Segmented Filter Chips */}
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, flexWrap: 'wrap' }}>
+                {(
+                  [
+                    { key: 'all', label: 'All Open & Active' },
+                    { key: 'open', label: 'Open Only' },
+                    { key: 'lost', label: 'Closed Lost' },
+                  ] as const
+                ).map((item) => {
+                  const active = filterMode === item.key;
+                  return (
+                    <Chip
+                      key={item.key}
+                      label={item.label}
+                      size="small"
+                      onClick={() => setFilterMode(item.key)}
+                      sx={{
+                        height: 26,
+                        fontSize: '0.73rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        bgcolor: active ? brandColors.electricViolet : '#FFFFFF',
+                        color: active ? '#FFFFFF' : '#475569',
+                        border: active ? `1px solid ${brandColors.electricViolet}` : '1px solid #E2E8F0',
+                        '&:hover': { bgcolor: active ? brandColors.royalIndigo : brandColors.tintMist },
+                      }}
+                    />
+                  );
+                })}
+              </Box>
 
-              <Divider orientation="vertical" flexItem sx={{ height: 18, my: 'auto', mx: 0.5 }} />
+              {/* Right Controls: Search, Sort, Grid Settings, View Switcher, Import, + Deal */}
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.9, flexWrap: 'wrap' }}>
+                <Box
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    bgcolor: '#FFFFFF',
+                    border: '1px solid #E2E8F0',
+                    borderRadius: 2,
+                    px: 1.1,
+                    py: 0.25,
+                    width: { xs: 160, sm: 210 },
+                  }}
+                >
+                  <SearchIcon sx={{ fontSize: 15, color: brandColors.electricViolet, mr: 0.6 }} />
+                  <InputBase
+                    value={dealSearch}
+                    onChange={(e) => setDealSearch(e.target.value)}
+                    placeholder="Search deals, accounts..."
+                    sx={{ fontSize: '0.75rem', width: '100%' }}
+                  />
+                </Box>
 
-              <ToggleButtonGroup
-                value={viewMode}
-                exclusive
-                onChange={(_, v) => v && setViewMode(v)}
-                size="small"
-                sx={{ height: 28 }}
-              >
-                <ToggleButton value="board" sx={{ px: 1, py: 0 }}>
-                  <Tooltip title="Pipeline Board"><BoardIcon sx={{ fontSize: 16 }} /></Tooltip>
-                </ToggleButton>
-                <ToggleButton value="table" sx={{ px: 1, py: 0 }}>
-                  <Tooltip title="Table View"><TableIcon sx={{ fontSize: 16 }} /></Tooltip>
-                </ToggleButton>
-              </ToggleButtonGroup>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={(e) => setSortAnchorEl(e.currentTarget)}
+                  endIcon={<ArrowDownIcon sx={{ fontSize: 15 }} />}
+                  sx={{
+                    bgcolor: '#FFFFFF',
+                    borderColor: '#E2E8F0',
+                    color: brandColors.midnight,
+                    fontSize: '0.73rem',
+                    py: 0.35,
+                    px: 1.2,
+                  }}
+                >
+                  Sort: {sortBy === 'created' ? 'Newest' : sortBy === 'amount' ? 'Value' : 'Close Date'}
+                </Button>
+                <Menu
+                  anchorEl={sortAnchorEl}
+                  open={Boolean(sortAnchorEl)}
+                  onClose={() => setSortAnchorEl(null)}
+                  PaperProps={{ sx: { borderRadius: 2, border: '1px solid #E2E8F0' } }}
+                >
+                  <MenuItem onClick={() => { setSortBy('created'); setSortAnchorEl(null); }} sx={{ fontSize: '0.78rem' }}>Newest First</MenuItem>
+                  <MenuItem onClick={() => { setSortBy('amount'); setSortAnchorEl(null); }} sx={{ fontSize: '0.78rem' }}>Highest Value</MenuItem>
+                  <MenuItem onClick={() => { setSortBy('closeDate'); setSortAnchorEl(null); }} sx={{ fontSize: '0.78rem' }}>Expected Close Date</MenuItem>
+                </Menu>
 
-              <Button
-                size="small"
-                variant="outlined"
-                startIcon={<UploadIcon sx={{ fontSize: 15 }} />}
-                onClick={() => setImportOpen(true)}
-                sx={{
-                  borderColor: brandColors.pastelLilac,
-                  color: brandColors.electricViolet,
-                  fontSize: '0.74rem',
-                  textTransform: 'none',
-                  py: 0.3,
-                  px: 1.2,
-                }}
-              >
-                Import
-              </Button>
+                {/* Interactive Grid Settings Button & Popover */}
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<GridSettingsIcon sx={{ fontSize: 15 }} />}
+                  onClick={(e) => setGridSettingsAnchor(e.currentTarget)}
+                  sx={{
+                    bgcolor: '#FFFFFF',
+                    borderColor: brandColors.pastelLilac,
+                    color: brandColors.royalIndigo,
+                    fontSize: '0.73rem',
+                    py: 0.35,
+                    px: 1.2,
+                  }}
+                >
+                  Grid Settings
+                </Button>
+                <Popover
+                  open={Boolean(gridSettingsAnchor)}
+                  anchorEl={gridSettingsAnchor}
+                  onClose={() => setGridSettingsAnchor(null)}
+                  anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+                  transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+                  PaperProps={{
+                    sx: {
+                      p: 2,
+                      width: 280,
+                      borderRadius: 2.5,
+                      border: `1px solid ${brandColors.pastelLilac}`,
+                      boxShadow: '0 12px 32px rgba(15, 23, 42, 0.14)',
+                    },
+                  }}
+                >
+                  <Typography variant="subtitle2" fontWeight={800} color={brandColors.midnight} sx={{ mb: 1.2 }}>
+                    Board & Grid Settings
+                  </Typography>
 
-              <Button
-                size="small"
-                variant="contained"
-                startIcon={<AddIcon sx={{ fontSize: 16 }} />}
-                onClick={() => handleOpenAddForStage(currentStages[0]?.id || 'new')}
-                sx={{
-                  bgcolor: brandColors.electricViolet,
-                  '&:hover': { bgcolor: brandColors.royalIndigo },
-                  color: '#FFFFFF',
-                  fontWeight: 700,
-                  fontSize: '0.76rem',
-                  textTransform: 'none',
-                  py: 0.4,
-                  px: 1.6,
-                  borderRadius: 1.5,
-                }}
-              >
-                + Deal
-              </Button>
+                  <Typography variant="caption" fontWeight={700} color="#64748B" display="block" sx={{ mb: 0.5 }}>
+                    COLUMN WIDTH
+                  </Typography>
+                  <ToggleButtonGroup
+                    value={columnDensity}
+                    exclusive
+                    fullWidth
+                    size="small"
+                    onChange={(_, v) => v && setColumnDensity(v)}
+                    sx={{ mb: 1.5, height: 28 }}
+                  >
+                    <ToggleButton value="compact" sx={{ fontSize: '0.7rem', textTransform: 'none' }}>Compact</ToggleButton>
+                    <ToggleButton value="comfortable" sx={{ fontSize: '0.7rem', textTransform: 'none' }}>Standard</ToggleButton>
+                    <ToggleButton value="wide" sx={{ fontSize: '0.7rem', textTransform: 'none' }}>Wide</ToggleButton>
+                  </ToggleButtonGroup>
+
+                  <Typography variant="caption" fontWeight={700} color="#64748B" display="block" sx={{ mb: 0.5 }}>
+                    CARD STYLE
+                  </Typography>
+                  <ToggleButtonGroup
+                    value={cardDensity}
+                    exclusive
+                    fullWidth
+                    size="small"
+                    onChange={(_, v) => v && setCardDensity(v)}
+                    sx={{ mb: 1.5, height: 28 }}
+                  >
+                    <ToggleButton value="detailed" sx={{ fontSize: '0.7rem', textTransform: 'none' }}>Detailed</ToggleButton>
+                    <ToggleButton value="compact" sx={{ fontSize: '0.7rem', textTransform: 'none' }}>Compact</ToggleButton>
+                  </ToggleButtonGroup>
+
+                  <Divider sx={{ my: 1 }} />
+                  <FormControlLabel
+                    control={<Switch size="small" checked={showClosedStages} onChange={(e) => setShowClosedStages(e.target.checked)} />}
+                    label={<Typography variant="caption" fontWeight={600}>Show Closed Won / Lost</Typography>}
+                  />
+                  <FormControlLabel
+                    control={<Switch size="small" checked={showStageProgress} onChange={(e) => setShowStageProgress(e.target.checked)} />}
+                    label={<Typography variant="caption" fontWeight={600}>Show Stage Progress Bars</Typography>}
+                  />
+                </Popover>
+
+                {/* 3-Way View Switcher: Board | Grid Matrix | Table */}
+                <ToggleButtonGroup
+                  value={viewMode}
+                  exclusive
+                  onChange={(_, v) => v && setViewMode(v)}
+                  size="small"
+                  sx={{ height: 30, bgcolor: '#FFFFFF' }}
+                >
+                  <ToggleButton value="board" sx={{ px: 1 }}>
+                    <Tooltip title="Kanban Board"><BoardIcon sx={{ fontSize: 16 }} /></Tooltip>
+                  </ToggleButton>
+                  <ToggleButton value="grid" sx={{ px: 1 }}>
+                    <Tooltip title="Deal Card Matrix Grid"><GridIcon sx={{ fontSize: 16 }} /></Tooltip>
+                  </ToggleButton>
+                  <ToggleButton value="table" sx={{ px: 1 }}>
+                    <Tooltip title="Table View"><TableIcon sx={{ fontSize: 16 }} /></Tooltip>
+                  </ToggleButton>
+                </ToggleButtonGroup>
+
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<UploadIcon sx={{ fontSize: 15 }} />}
+                  onClick={() => setImportOpen(true)}
+                  sx={{
+                    bgcolor: '#FFFFFF',
+                    borderColor: brandColors.pastelLilac,
+                    color: brandColors.electricViolet,
+                    fontSize: '0.73rem',
+                    py: 0.35,
+                    px: 1.2,
+                  }}
+                >
+                  Import
+                </Button>
+
+                <Button
+                  size="small"
+                  variant="contained"
+                  startIcon={<AddIcon sx={{ fontSize: 16 }} />}
+                  onClick={() => handleOpenAddForStage(currentStages[0]?.id || 'new')}
+                  sx={{
+                    fontWeight: 700,
+                    fontSize: '0.75rem',
+                    py: 0.4,
+                    px: 1.6,
+                    borderRadius: 2,
+                  }}
+                >
+                  + Deal
+                </Button>
+              </Box>
             </Box>
-          </Box>
+          </Card>
         )}
 
         {/* ------------------------------------------------------------- */}
@@ -1295,11 +1634,11 @@ export const DealsPage: React.FC = () => {
               <Box
                 sx={{
                   display: 'flex',
-                  gap: 1.2,
+                  gap: 1.6,
                   overflowX: 'auto',
                   flexGrow: 1,
                   pb: 1.5,
-                  height: 'calc(100% - 90px)',
+                  height: 'calc(100% - 115px)',
                   '&::-webkit-scrollbar': { height: 7 },
                   '&::-webkit-scrollbar-thumb': { bgcolor: brandColors.pastelLilac, borderRadius: 4 },
                 }}
@@ -1307,6 +1646,7 @@ export const DealsPage: React.FC = () => {
                 {visibleStages.map((st: any) => {
                   const stageDeals = filteredDeals.filter((d) => d.stageId === st.id);
                   const stageTotal = stageDeals.reduce((sum, d) => sum + (d.amount || 0), 0);
+                  const prob = stageProbMap.get(st.id) ?? 25;
 
                   return (
                     <Box
@@ -1329,73 +1669,151 @@ export const DealsPage: React.FC = () => {
                         if (!droppedId) return;
                         const deal = deals.find((item) => item.id === droppedId);
                         if (deal && deal.stageId !== st.id) {
-                          handleOpenMove(deal, st.id);
+                          const isFinalStage = visibleStages[visibleStages.length - 1]?.id === st.id;
+                          if (isFinalStage) {
+                            executeMove(deal.id, 'won');
+                          } else {
+                            handleOpenMove(deal, st.id);
+                          }
                         }
                       }}
                       sx={{
-                        flex: '0 0 260px',
-                        width: 260,
-                        bgcolor: dragOverStageId === st.id ? '#FAF5FF' : '#FFFFFF',
-                        borderRadius: 2,
-                        border: dragOverStageId === st.id ? `2px dashed ${brandColors.electricViolet}` : '1px solid #ECE4F7',
+                        flex: `0 0 ${columnWidth}px`,
+                        width: columnWidth,
+                        bgcolor: dragOverStageId === st.id ? 'rgba(224, 242, 254, 0.85)' : 'rgba(255, 255, 255, 0.72)',
+                        backdropFilter: 'blur(12px)',
+                        borderRadius: 3,
+                        border: dragOverStageId === st.id ? `2px dashed ${brandColors.electricViolet}` : '1px solid rgba(186, 230, 253, 0.85)',
                         display: 'flex',
                         flexDirection: 'column',
                         justifyContent: 'space-between',
-                        boxShadow: '0 1px 3px rgba(11, 7, 32, 0.03)',
-                        transition: 'background-color 0.15s ease, border-color 0.15s ease',
+                        boxShadow: '0 4px 16px rgba(15, 23, 42, 0.04)',
+                        transition: 'all 0.2s ease',
                       }}
                     >
-                      {/* Top Stage Header (Bigin-Style) */}
+                      {/* Stage Header */}
                       <Box>
-                        {/* Top colored accent indicator */}
-                        <Box sx={{ height: 3.5, bgcolor: st.color, borderTopLeftRadius: 8, borderTopRightRadius: 8 }} />
-
-                        <Box sx={{ p: 1.2, borderBottom: '1px solid #F1EDF8' }}>
-                          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                            <Typography variant="subtitle2" fontWeight={700} color={brandColors.midnight} sx={{ fontSize: '0.82rem' }}>
-                              {st.name}
-                            </Typography>
-                            <IconButton size="small" sx={{ p: 0.2 }}>
-                              <MoreIcon sx={{ fontSize: 16, color: 'text.secondary' }} />
-                            </IconButton>
+                        <Box sx={{ p: 1.5, borderBottom: '1px solid rgba(226, 232, 240, 0.7)' }}>
+                          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.8 }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8, minWidth: 0 }}>
+                              <Box sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: st.color || brandColors.electricViolet, flexShrink: 0 }} />
+                              <Typography variant="subtitle2" fontWeight={800} color={brandColors.midnight} noWrap sx={{ fontSize: '0.84rem' }}>
+                                {st.name}
+                              </Typography>
+                            </Box>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}>
+                              {visibleStages[visibleStages.length - 1]?.id === st.id && stageDeals.length > 0 && (
+                                <Tooltip title="Move all completed deals to Closed Deals">
+                                  <Chip
+                                    label="Close All ✓"
+                                    size="small"
+                                    onClick={() => stageDeals.forEach((sd) => executeMove(sd.id, 'won'))}
+                                    sx={{
+                                      height: 20,
+                                      fontSize: '0.64rem',
+                                      fontWeight: 800,
+                                      cursor: 'pointer',
+                                      bgcolor: '#DCFCE7',
+                                      color: '#15803D',
+                                      '&:hover': { bgcolor: '#BBF7D0' },
+                                    }}
+                                  />
+                                </Tooltip>
+                              )}
+                              <Chip
+                                label={stageDeals.length}
+                                size="small"
+                                sx={{
+                                  height: 20,
+                                  minWidth: 24,
+                                  fontSize: '0.68rem',
+                                  fontWeight: 800,
+                                  bgcolor: brandColors.tintMist,
+                                  color: brandColors.royalIndigo,
+                                }}
+                              />
+                              <Tooltip title="Add deal to this stage">
+                                <IconButton
+                                  size="small"
+                                  onClick={() => handleOpenAddForStage(st.id)}
+                                  sx={{ p: 0.3, bgcolor: '#FFFFFF', border: '1px solid #E2E8F0', '&:hover': { color: brandColors.electricViolet, borderColor: brandColors.electricViolet } }}
+                                >
+                                  <AddIcon sx={{ fontSize: 14 }} />
+                                </IconButton>
+                              </Tooltip>
+                            </Box>
                           </Box>
 
-                          {/* Stage Summary Subtitle: ₹ 0.00 • 0 Deals */}
-                          <Typography variant="caption" sx={{ color: 'text.secondary', fontSize: '0.72rem', fontWeight: 600, display: 'block', mt: 0.2 }}>
-                            {formatCurrency(stageTotal)} • {stageDeals.length} {stageDeals.length === 1 ? 'Deal' : 'Deals'}
-                          </Typography>
+                          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0.7 }}>
+                            <Typography variant="caption" sx={{ color: brandColors.electricViolet, fontSize: '0.76rem', fontWeight: 800 }}>
+                              {formatCurrency(stageTotal)}
+                            </Typography>
+                            <Typography variant="caption" sx={{ color: '#64748B', fontSize: '0.68rem', fontWeight: 600 }}>
+                              {prob}% prob.
+                            </Typography>
+                          </Box>
 
-                          <Typography variant="caption" sx={{ color: '#9CA3AF', fontSize: '0.64rem', display: 'block', mt: 0.2 }}>
-                            Add a Description for this stage
-                          </Typography>
+                          {showStageProgress && (
+                            <LinearProgress
+                              variant="determinate"
+                              value={prob}
+                              sx={{
+                                mt: 0.7,
+                                height: 4,
+                                borderRadius: 2,
+                                bgcolor: '#E2E8F0',
+                                '& .MuiLinearProgress-bar': {
+                                  borderRadius: 2,
+                                  bgcolor: st.color || brandColors.electricViolet,
+                                },
+                              }}
+                            />
+                          )}
                         </Box>
 
-                        {/* Stage Deal Cards or Clean Empty State */}
+                        {/* Stage Deal Cards or Interactive Drop-Zone Empty State */}
                         <Box
                           sx={{
-                            p: 1,
+                            p: 1.1,
                             display: 'flex',
                             flexDirection: 'column',
-                            gap: 1,
-                            maxHeight: 'calc(100vh - 235px)',
+                            gap: 1.1,
+                            maxHeight: 'calc(100vh - 280px)',
                             overflowY: 'auto',
-                            minHeight: 180,
+                            minHeight: 190,
                             '&::-webkit-scrollbar': { width: 5 },
-                            '&::-webkit-scrollbar-thumb': { bgcolor: '#E5E7EB', borderRadius: 3 },
+                            '&::-webkit-scrollbar-thumb': { bgcolor: '#CBD5E1', borderRadius: 3 },
                           }}
                         >
                           {stageDeals.length === 0 ? (
                             <Box
+                              onClick={() => handleOpenAddForStage(st.id)}
                               sx={{
                                 display: 'flex',
+                                flexDirection: 'column',
                                 alignItems: 'center',
                                 justifyContent: 'center',
-                                height: 140,
+                                height: 150,
                                 textAlign: 'center',
+                                borderRadius: 2.5,
+                                border: '1.5px dashed #CBD5E1',
+                                bgcolor: 'rgba(248, 250, 252, 0.7)',
+                                cursor: 'pointer',
+                                transition: 'all 0.15s ease',
+                                '&:hover': {
+                                  borderColor: brandColors.electricViolet,
+                                  bgcolor: 'rgba(224, 242, 254, 0.45)',
+                                },
                               }}
                             >
-                              <Typography variant="caption" sx={{ color: '#9CA3AF', fontStyle: 'italic', fontSize: '0.76rem' }}>
-                                This stage is empty
+                              <AddIcon sx={{ fontSize: 22, color: brandColors.electricViolet, mb: 0.5 }} />
+                              <Typography variant="caption" fontWeight={700} color={brandColors.midnight} sx={{ fontSize: '0.75rem' }}>
+                                {visibleStages[visibleStages.length - 1]?.id === st.id
+                                  ? 'Drop deal here to Close & Win 🎉'
+                                  : `Add Deal to ${st.name}`}
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.67rem' }}>
+                                or drag a card here
                               </Typography>
                             </Box>
                           ) : (
@@ -1403,6 +1821,7 @@ export const DealsPage: React.FC = () => {
                               <Card
                                 key={d.id}
                                 draggable
+                                onClick={() => setInspectedDeal(d)}
                                 onDragStart={(e) => {
                                   setDraggedDealId(d.id);
                                   e.dataTransfer.setData('text/plain', d.id);
@@ -1413,109 +1832,233 @@ export const DealsPage: React.FC = () => {
                                   setDragOverStageId(null);
                                 }}
                                 sx={{
-                                  p: 1.2,
+                                  p: cardDensity === 'compact' ? 1 : 1.35,
                                   bgcolor: '#FFFFFF',
-                                  borderRadius: 1.5,
-                                  border: '1px solid #ECE4F7',
-                                  boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
-                                  cursor: 'grab',
+                                  borderRadius: 2.5,
+                                  border: '1px solid #E2E8F0',
+                                  borderLeft: `4px solid ${st.color || brandColors.electricViolet}`,
+                                  boxShadow: '0 2px 6px rgba(15, 23, 42, 0.04)',
+                                  cursor: 'pointer',
                                   opacity: draggedDealId === d.id ? 0.55 : 1,
                                   transition: 'all 0.15s ease',
-                                  '&:active': {
-                                    cursor: 'grabbing',
-                                  },
                                   '&:hover': {
-                                    boxShadow: '0 3px 10px rgba(11, 7, 32, 0.08)',
+                                    boxShadow: '0 8px 20px rgba(2, 132, 199, 0.12)',
                                     borderColor: brandColors.pastelLilac,
+                                    transform: 'translateY(-2px)',
                                   },
                                 }}
                               >
-                                <Typography variant="body2" fontWeight={700} color={brandColors.midnight} sx={{ fontSize: '0.82rem', lineHeight: 1.2, mb: 0.5 }}>
-                                  {d.name}
-                                </Typography>
-
-                                {(d.companyName || d.contactName) && (
-                                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 0.8 }}>
-                                    <PersonIcon sx={{ fontSize: 13, color: brandColors.lavender }} />
-                                    <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
-                                      {d.contactName || d.companyName}
-                                    </Typography>
-                                  </Box>
-                                )}
-
-                                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0.6 }}>
-                                  <Typography variant="body2" fontWeight={700} color={brandColors.midnight} sx={{ fontSize: '0.82rem' }}>
-                                    {formatCurrency(d.amount)}
+                                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1, mb: 0.5 }}>
+                                  <Typography variant="body2" fontWeight={700} color={brandColors.midnight} sx={{ fontSize: '0.84rem', lineHeight: 1.25 }}>
+                                    {d.name}
                                   </Typography>
-
-                                  {d.expectedClose && (
-                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.4 }}>
-                                      <CalendarIcon sx={{ fontSize: 12, color: '#D97706' }} />
-                                      <Typography variant="caption" sx={{ fontSize: '0.66rem', color: '#D97706', fontWeight: 600 }}>
-                                        {d.expectedClose.split('T')[0]}
-                                      </Typography>
-                                    </Box>
-                                  )}
-                                </Box>
-
-                                <Box sx={{ mt: 0.8, pt: 0.6, borderTop: '1px dashed #F1EDF8', display: 'flex', justifyContent: 'flex-end' }}>
-                                  <Button
+                                  <Chip
+                                    label={formatCurrency(d.amount)}
                                     size="small"
-                                    endIcon={<MoveIcon sx={{ fontSize: 13 }} />}
-                                    onClick={() => {
-                                      const nextIdx = currentStages.findIndex((s: any) => s.id === d.stageId) + 1;
-                                      if (nextIdx < currentStages.length) {
-                                        handleOpenMove(d, currentStages[nextIdx].id);
-                                      }
-                                    }}
                                     sx={{
-                                      fontSize: '0.66rem',
-                                      color: brandColors.electricViolet,
-                                      py: 0.1,
-                                      px: 0.8,
-                                      textTransform: 'none',
+                                      height: 20,
+                                      fontSize: '0.7rem',
+                                      fontWeight: 800,
+                                      bgcolor: brandColors.tintMist,
+                                      color: brandColors.royalIndigo,
+                                      flexShrink: 0,
                                     }}
-                                  >
-                                    Advance
-                                  </Button>
+                                  />
                                 </Box>
+
+                                {cardDensity === 'detailed' && (
+                                  <>
+                                    {(d.companyName || d.contactName) && (
+                                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, mb: 0.7 }}>
+                                        <BusinessIcon sx={{ fontSize: 13, color: '#EC4899' }} />
+                                        <Typography variant="caption" color="text.secondary" noWrap sx={{ fontSize: '0.72rem', fontWeight: 500 }}>
+                                          {[d.companyName, d.contactName].filter(Boolean).join(' • ')}
+                                        </Typography>
+                                      </Box>
+                                    )}
+
+                                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 0.5 }}>
+                                      {d.expectedClose ? (
+                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.4 }}>
+                                          <CalendarIcon sx={{ fontSize: 12, color: '#D97706' }} />
+                                          <Typography variant="caption" sx={{ fontSize: '0.68rem', color: '#D97706', fontWeight: 600 }}>
+                                            {d.expectedClose.split('T')[0]}
+                                          </Typography>
+                                        </Box>
+                                      ) : (
+                                        <Typography variant="caption" color="text.disabled" sx={{ fontSize: '0.68rem' }}>
+                                          No close date
+                                        </Typography>
+                                      )}
+
+                                      <Button
+                                        size="small"
+                                        endIcon={
+                                          visibleStages.findIndex((s: any) => s.id === d.stageId) === visibleStages.length - 1 ? (
+                                            <CheckIcon sx={{ fontSize: 12 }} />
+                                          ) : (
+                                            <MoveIcon sx={{ fontSize: 12 }} />
+                                          )
+                                        }
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleAdvanceDeal(d);
+                                        }}
+                                        sx={{
+                                          fontSize: '0.68rem',
+                                          color:
+                                            visibleStages.findIndex((s: any) => s.id === d.stageId) === visibleStages.length - 1
+                                              ? '#16A34A'
+                                              : brandColors.electricViolet,
+                                          fontWeight: 700,
+                                          py: 0.1,
+                                          px: 0.8,
+                                          minWidth: 0,
+                                        }}
+                                      >
+                                        {visibleStages.findIndex((s: any) => s.id === d.stageId) === visibleStages.length - 1
+                                          ? 'Complete'
+                                          : 'Advance'}
+                                      </Button>
+                                    </Box>
+                                  </>
+                                )}
                               </Card>
                             ))
                           )}
                         </Box>
                       </Box>
-
-                      {/* Stage Bottom Footer (+ Deal Button directly into this stage) */}
-                      <Box
-                        sx={{
-                          p: 0.8,
-                          borderTop: '1px solid #F1EDF8',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          bgcolor: '#FAF8FD',
-                          borderBottomLeftRadius: 8,
-                          borderBottomRightRadius: 8,
-                        }}
-                      >
-                        <Button
-                          size="small"
-                          startIcon={<AddIcon sx={{ fontSize: 14 }} />}
-                          onClick={() => handleOpenAddForStage(st.id)}
-                          sx={{
-                            fontSize: '0.72rem',
-                            color: 'text.secondary',
-                            textTransform: 'none',
-                            fontWeight: 600,
-                            '&:hover': { color: brandColors.electricViolet },
-                          }}
-                        >
-                          + Deal
-                        </Button>
-                      </Box>
                     </Box>
                   );
                 })}
+              </Box>
+            ) : viewMode === 'grid' ? (
+              /* Deal Card Matrix Grid View */
+              <Box
+                sx={{
+                  flexGrow: 1,
+                  overflowY: 'auto',
+                  pb: 2,
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))',
+                  gap: 1.8,
+                  alignContent: 'start',
+                }}
+              >
+                {filteredDeals.length === 0 ? (
+                  <Card sx={{ gridColumn: '1 / -1', p: 5, textAlign: 'center', border: '1px dashed #CBD5E1', bgcolor: 'rgba(255,255,255,0.75)' }}>
+                    <Typography variant="subtitle1" fontWeight={700} color={brandColors.midnight}>
+                      No deals match your current filter
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                      Try adjusting your search or create a new opportunity.
+                    </Typography>
+                    <Button variant="contained" startIcon={<AddIcon />} onClick={() => handleOpenAddForStage(currentStages[0]?.id || 'new')}>
+                      Create Deal
+                    </Button>
+                  </Card>
+                ) : (
+                  filteredDeals.map((d) => {
+                    const stObj = currentStages.find((s: any) => s.id === d.stageId);
+                    const prob = stageProbMap.get(d.stageId) ?? 25;
+                    return (
+                      <Card
+                        key={d.id}
+                        onClick={() => setInspectedDeal(d)}
+                        sx={{
+                          p: 2,
+                          borderRadius: 3,
+                          border: '1px solid #E2E8F0',
+                          borderTop: `4px solid ${stObj?.color || brandColors.electricViolet}`,
+                          bgcolor: 'rgba(255, 255, 255, 0.92)',
+                          cursor: 'pointer',
+                          transition: 'all 0.15s ease',
+                          '&:hover': {
+                            borderColor: brandColors.electricViolet,
+                            boxShadow: '0 10px 24px rgba(2, 132, 199, 0.12)',
+                            transform: 'translateY(-2px)',
+                          },
+                        }}
+                      >
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1, mb: 1 }}>
+                          <Chip
+                            label={stObj?.name || 'Open'}
+                            size="small"
+                            sx={{
+                              height: 20,
+                              fontSize: '0.66rem',
+                              fontWeight: 700,
+                              bgcolor: brandColors.tintMist,
+                              color: brandColors.royalIndigo,
+                            }}
+                          />
+                          <Typography variant="subtitle2" fontWeight={800} color={brandColors.electricViolet}>
+                            {formatCurrency(d.amount)}
+                          </Typography>
+                        </Box>
+
+                        <Typography variant="subtitle1" fontWeight={800} color={brandColors.midnight} sx={{ mb: 0.6, lineHeight: 1.25 }}>
+                          {d.name}
+                        </Typography>
+
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8, mb: 1.2 }}>
+                          <Avatar sx={{ width: 22, height: 22, fontSize: '0.68rem', bgcolor: '#FCE7F3', color: '#BE185D', fontWeight: 700 }}>
+                            {(d.companyName || d.contactName || 'D')[0]?.toUpperCase()}
+                          </Avatar>
+                          <Typography variant="caption" color="text.secondary" noWrap fontWeight={600}>
+                            {d.companyName || d.contactName || 'No account linked'}
+                          </Typography>
+                        </Box>
+
+                        <LinearProgress
+                          variant="determinate"
+                          value={prob}
+                          sx={{
+                            height: 5,
+                            borderRadius: 3,
+                            bgcolor: '#F1F5F9',
+                            mb: 1.2,
+                            '& .MuiLinearProgress-bar': { bgcolor: stObj?.color || brandColors.electricViolet },
+                          }}
+                        />
+
+                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                          <Typography variant="caption" color="text.secondary" fontWeight={600}>
+                            {d.expectedClose ? `Close: ${d.expectedClose.split('T')[0]}` : `${prob}% probability`}
+                          </Typography>
+                          <Button
+                            size="small"
+                            endIcon={
+                              visibleStages.findIndex((s: any) => s.id === d.stageId) === visibleStages.length - 1 ? (
+                                <CheckIcon sx={{ fontSize: 13 }} />
+                              ) : (
+                                <MoveIcon sx={{ fontSize: 13 }} />
+                              )
+                            }
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleAdvanceDeal(d);
+                            }}
+                            sx={{
+                              fontSize: '0.72rem',
+                              py: 0.2,
+                              px: 1,
+                              color:
+                                visibleStages.findIndex((s: any) => s.id === d.stageId) === visibleStages.length - 1
+                                  ? '#16A34A'
+                                  : brandColors.electricViolet,
+                              fontWeight: 700,
+                            }}
+                          >
+                            {visibleStages.findIndex((s: any) => s.id === d.stageId) === visibleStages.length - 1
+                              ? 'Complete'
+                              : 'Advance'}
+                          </Button>
+                        </Box>
+                      </Card>
+                    );
+                  })
+                )}
               </Box>
             ) : (
               /* Table View Alternative */
@@ -1539,17 +2082,26 @@ export const DealsPage: React.FC = () => {
                         </TableCell>
                       </TableRow>
                     ) : (
-                      filteredDeals.map((d) => (
-                        <TableRow key={d.id} hover>
+                      filteredDeals.map((d) => {
+                        const stObj = currentStages.find((s: any) => s.id === d.stageId);
+                        return (
+                        <TableRow key={d.id} hover sx={{ cursor: 'pointer' }} onClick={() => setInspectedDeal(d)}>
                           <TableCell sx={{ fontWeight: 600, fontSize: '0.8rem', color: brandColors.midnight }}>
                             {d.name}
                           </TableCell>
                           <TableCell sx={{ fontSize: '0.75rem' }}>{d.companyName || '—'}</TableCell>
                           <TableCell>
                             <Chip
-                              label={d.stageId?.replace('_', ' ').toUpperCase()}
+                              label={stObj?.name || d.stageId?.replace(/_/g, ' ').toUpperCase()}
                               size="small"
-                              sx={{ fontSize: '0.62rem', height: 18, fontWeight: 700 }}
+                              sx={{
+                                fontSize: '0.66rem',
+                                height: 20,
+                                fontWeight: 700,
+                                bgcolor: brandColors.tintMist,
+                                color: brandColors.royalIndigo,
+                                borderLeft: `3px solid ${stObj?.color || brandColors.electricViolet}`,
+                              }}
                             />
                           </TableCell>
                           <TableCell sx={{ fontWeight: 700, fontSize: '0.8rem', color: brandColors.electricViolet }}>
@@ -1559,60 +2111,33 @@ export const DealsPage: React.FC = () => {
                           <TableCell align="right">
                             <Button
                               size="small"
-                              onClick={() => {
-                                const nextIdx = currentStages.findIndex((s: any) => s.id === d.stageId) + 1;
-                                if (nextIdx < currentStages.length) handleOpenMove(d, currentStages[nextIdx].id);
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleAdvanceDeal(d);
                               }}
-                              sx={{ fontSize: '0.7rem', textTransform: 'none' }}
+                              sx={{
+                                fontSize: '0.7rem',
+                                textTransform: 'none',
+                                fontWeight: 700,
+                                color:
+                                  visibleStages.findIndex((s: any) => s.id === d.stageId) === visibleStages.length - 1
+                                    ? '#16A34A'
+                                    : brandColors.electricViolet,
+                              }}
                             >
-                              Advance
+                              {visibleStages.findIndex((s: any) => s.id === d.stageId) === visibleStages.length - 1
+                                ? 'Complete ✓'
+                                : 'Advance'}
                             </Button>
                           </TableCell>
                         </TableRow>
-                      ))
+                        );
+                      })
                     )}
                   </TableBody>
                 </Table>
               </TableContainer>
             )}
-
-            {/* Bigin-Style Bottom Status Ribbon */}
-            <Box
-              sx={{
-                height: 28,
-                px: 1.5,
-                bgcolor: '#FFFFFF',
-                borderTop: '1px solid #ECE4F7',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                borderRadius: 1,
-                mt: 0.5,
-              }}
-            >
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <Chip
-                  label={activePipeline?.name || 'Sales Pipeline Standard'}
-                  size="small"
-                  sx={{
-                    height: 18,
-                    fontSize: '0.65rem',
-                    bgcolor: brandColors.tintMist,
-                    color: brandColors.electricViolet,
-                    fontWeight: 600,
-                    borderRadius: 1,
-                  }}
-                />
-                <IconButton size="small" sx={{ p: 0.2 }} onClick={() => setTemplateMode(true)}>
-                  <Tooltip title="Clone new pipeline from template">
-                    <AddIcon sx={{ fontSize: 14, color: brandColors.electricViolet }} />
-                  </Tooltip>
-                </IconButton>
-              </Box>
-              <Typography variant="caption" sx={{ fontSize: '0.65rem', color: 'text.secondary' }}>
-                {filteredDeals.length} deals in view • All systems operational
-              </Typography>
-            </Box>
           </>
         )}
       </Box>
@@ -1915,6 +2440,181 @@ export const DealsPage: React.FC = () => {
           </DialogActions>
         </Box>
       </Dialog>
+
+      {/* Minimal Cheer Animation Banner when a deal is closed/won */}
+      {cheerBanner && (
+        <Box
+          sx={{
+            position: 'fixed',
+            top: 66,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 1500,
+            px: 3,
+            py: 1.4,
+            borderRadius: 3,
+            background: 'linear-gradient(135deg, #0284C7 0%, #38BDF8 60%, #F472B6 100%)',
+            color: '#FFFFFF',
+            boxShadow: '0 14px 36px rgba(2, 132, 199, 0.35)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1.5,
+            animation: 'cheerPop 0.38s cubic-bezier(0.34, 1.56, 0.64, 1)',
+            '@keyframes cheerPop': {
+              '0%': { opacity: 0, transform: 'translate(-50%, -18px) scale(0.9)' },
+              '100%': { opacity: 1, transform: 'translate(-50%, 0) scale(1)' },
+            },
+          }}
+        >
+          <Typography sx={{ fontSize: '1.35rem', lineHeight: 1 }}>🎉</Typography>
+          <Box>
+            <Typography variant="subtitle2" fontWeight={800} sx={{ color: '#FFFFFF', lineHeight: 1.2 }}>
+              Congrats! Deal Closed Successfully!
+            </Typography>
+            <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.92)', fontWeight: 600 }}>
+              {cheerBanner.dealName} • {formatCurrency(cheerBanner.amount)} moved to Completed Deals
+            </Typography>
+          </Box>
+        </Box>
+      )}
+
+      {/* Last-Stage Complete or Discard Deal Dialog */}
+      <Dialog open={Boolean(closeChoiceDeal)} onClose={() => setCloseChoiceDeal(null)} maxWidth="xs" fullWidth>
+        <DialogTitle sx={{ fontWeight: 800, color: brandColors.midnight, pb: 0.5 }}>
+          Complete Final Stage
+        </DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+            <strong>{closeChoiceDeal?.name}</strong> ({formatCurrency(closeChoiceDeal?.amount || 0)}) is at the final stage of{' '}
+            <strong>{activePipeline?.name || 'this pipeline'}</strong>. How would you like to close it?
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5, display: 'flex', justifyContent: 'space-between' }}>
+          <Button
+            variant="outlined"
+            color="error"
+            onClick={() => {
+              const deal = closeChoiceDeal;
+              setCloseChoiceDeal(null);
+              if (deal) {
+                const lostSt = currentStages.find((s: any) => s.type === 'lost' || s.id === 'lost');
+                handleOpenMove(deal, lostSt?.id || 'lost');
+              }
+            }}
+            sx={{ fontWeight: 700 }}
+          >
+            Discard / Lost
+          </Button>
+          <Button
+            variant="contained"
+            startIcon={<CheckIcon />}
+            onClick={() => {
+              const deal = closeChoiceDeal;
+              setCloseChoiceDeal(null);
+              if (deal) {
+                executeMove(deal.id, 'won');
+              }
+            }}
+            sx={{ fontWeight: 700 }}
+          >
+            Close & Win Deal
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Closed / Completed Deals Slide-Over Section */}
+      <Drawer
+        anchor="right"
+        open={closedDealsOpen}
+        onClose={() => setClosedDealsOpen(false)}
+        PaperProps={{
+          sx: {
+            width: { xs: '100%', sm: 460 },
+            bgcolor: '#FFFFFF',
+            borderLeft: `1px solid ${brandColors.pastelLilac}`,
+            p: 2.5,
+          },
+        }}
+      >
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}>
+          <Box>
+            <Typography variant="h6" fontWeight={800} color={brandColors.midnight}>
+              Closed & Completed Deals
+            </Typography>
+            <Typography variant="caption" color="#15803D" fontWeight={700}>
+              {closedWonDeals.length} won {closedWonDeals.length === 1 ? 'deal' : 'deals'} • Total: {formatCurrency(closedWonTotal)}
+            </Typography>
+          </Box>
+          <IconButton size="small" onClick={() => setClosedDealsOpen(false)}>
+            <MoreIcon sx={{ display: 'none' }} />
+            <BackIcon fontSize="small" />
+          </IconButton>
+        </Box>
+        <Divider sx={{ mb: 2 }} />
+        {closedWonDeals.length === 0 ? (
+          <Box sx={{ textAlign: 'center', py: 6, bgcolor: '#F8FAFC', borderRadius: 2, border: '1px dashed #CBD5E1' }}>
+            <Typography variant="body2" color="text.secondary" fontWeight={600}>
+              No closed deals yet. Complete a deal from the final stage to see it here!
+            </Typography>
+          </Box>
+        ) : (
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.2, overflowY: 'auto' }}>
+            {closedWonDeals.map((cd) => (
+              <Card
+                key={cd.id}
+                sx={{
+                  p: 1.5,
+                  border: '1px solid #BBF7D0',
+                  borderLeft: '4px solid #16A34A',
+                  bgcolor: '#F0FDF4',
+                }}
+              >
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1 }}>
+                  <Box>
+                    <Typography variant="subtitle2" fontWeight={800} color={brandColors.midnight}>
+                      {cd.name}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {cd.companyName || cd.contactName || 'Completed Deal'}
+                    </Typography>
+                  </Box>
+                  <Typography variant="subtitle2" fontWeight={800} color="#15803D">
+                    {formatCurrency(cd.amount || 0)}
+                  </Typography>
+                </Box>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 1 }}>
+                  <Typography variant="caption" color="text.secondary">
+                    Closed: {cd.closedAt ? cd.closedAt.split('T')[0] : 'Recently'}
+                  </Typography>
+                  <Button
+                    size="small"
+                    onClick={() => {
+                      const firstOpen = visibleStages[0]?.id || 'new';
+                      executeMove(cd.id, firstOpen);
+                      setClosedDealsOpen(false);
+                    }}
+                    sx={{ fontSize: '0.7rem', py: 0.1, color: brandColors.electricViolet }}
+                  >
+                    Reopen to Pipeline
+                  </Button>
+                </Box>
+              </Card>
+            ))}
+          </Box>
+        )}
+      </Drawer>
+
+      {/* Bigin Slide-Over Deal Detail Drawer */}
+      <DealDetailDrawer
+        deal={inspectedDeal}
+        stages={currentStages}
+        currency={workspace?.currency}
+        onClose={() => setInspectedDeal(null)}
+        onMoveStage={(d, targetStageId) => {
+          setInspectedDeal(null);
+          handleOpenMove(d, targetStageId);
+        }}
+      />
 
       {/* Bulk Import Modal */}
       <BulkImportDialog

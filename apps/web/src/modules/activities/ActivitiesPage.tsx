@@ -35,6 +35,7 @@ import {
   CalendarMonth as CalendarIcon,
   DeleteOutline as DeleteIcon,
 } from '@mui/icons-material';
+import { useSearchParams } from 'react-router-dom';
 import api from '../../core/api/client';
 import { brandColors } from '../../core/theme/theme';
 import { ActivityCalendarView } from './ActivityCalendarView';
@@ -43,6 +44,7 @@ type PrimaryTab = 'calendar' | 'tasks' | 'events' | 'calls';
 type StatusFilter = 'today' | 'overdue' | 'upcoming' | 'all';
 
 export const ActivitiesPage: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [activities, setActivities] = useState<any[]>([]);
   const [deals, setDeals] = useState<any[]>([]);
   const [counts, setCounts] = useState<any>({ today: 0, overdue: 0, completed: 0, total: 0 });
@@ -64,6 +66,14 @@ export const ActivitiesPage: React.FC = () => {
   useEffect(() => {
     fetchActivities();
   }, [primaryTab, statusFilter]);
+
+  useEffect(() => {
+    if (searchParams.get('quickAdd') === '1') {
+      setLogOpen(true);
+      searchParams.delete('quickAdd');
+      setSearchParams(searchParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     api

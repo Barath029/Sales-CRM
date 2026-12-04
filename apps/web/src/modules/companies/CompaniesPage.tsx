@@ -24,6 +24,10 @@ import {
   IconButton,
   Tooltip,
   Divider,
+  Drawer,
+  ToggleButtonGroup,
+  ToggleButton,
+  Avatar,
 } from '@mui/material';
 import {
   Search as SearchIcon,
@@ -35,8 +39,10 @@ import {
   Language as DomainIcon,
   CloudUpload as UploadIcon,
   VisibilityOutlined as EyeIcon,
+  ViewList as ListViewIcon,
+  GridView as GridViewIcon,
 } from '@mui/icons-material';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../core/api/client';
 import { brandColors } from '../../core/theme/theme';
 import { useAuth } from '../../core/auth/AuthContext';
@@ -45,8 +51,11 @@ import { BulkImportDialog } from '../../shared/components/BulkImportDialog';
 
 export const CompaniesPage: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { workspace } = useAuth();
   const [companyPreviewCache, setCompanyPreviewCache] = useState<Record<string, { contacts: any[]; deals: any[] }>>({});
+  const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
+  const [previewCompany, setPreviewCompany] = useState<any | null>(null);
 
   const prefetchCompanyDetails = async (companyId: string) => {
     if (companyPreviewCache[companyId]) return;
@@ -82,6 +91,15 @@ export const CompaniesPage: React.FC = () => {
   useEffect(() => {
     fetchCompanies();
   }, [search]);
+
+  useEffect(() => {
+    if (searchParams.get('quickAdd') === '1') {
+      resetForm();
+      setAddOpen(true);
+      searchParams.delete('quickAdd');
+      setSearchParams(searchParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     const onImported = () => fetchCompanies();
@@ -153,6 +171,21 @@ export const CompaniesPage: React.FC = () => {
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <ToggleButtonGroup
+            value={viewMode}
+            exclusive
+            onChange={(_, v) => v && setViewMode(v)}
+            size="small"
+            sx={{ height: 34, bgcolor: '#FFFFFF' }}
+          >
+            <ToggleButton value="table" sx={{ px: 1 }}>
+              <Tooltip title="Table View"><ListViewIcon sx={{ fontSize: 17 }} /></Tooltip>
+            </ToggleButton>
+            <ToggleButton value="grid" sx={{ px: 1 }}>
+              <Tooltip title="Card Grid View"><GridViewIcon sx={{ fontSize: 17 }} /></Tooltip>
+            </ToggleButton>
+          </ToggleButtonGroup>
+
           <Button
             variant="outlined"
             startIcon={<UploadIcon />}
@@ -212,7 +245,53 @@ export const CompaniesPage: React.FC = () => {
         />
       </Card>
 
-      {/* Companies Table */}
+      {viewMode === 'grid' ? (
+        <Grid container spacing={2}>
+          {companies.map((c) => (
+            <Grid item xs={12} sm={6} md={4} key={c.id}>
+              <Card
+                onClick={() => {
+                  setPreviewCompany(c);
+                  prefetchCompanyDetails(c.id);
+                }}
+                sx={{
+                  p: 2,
+                  border: '1px solid #E2E8F0',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                  '&:hover': { borderColor: brandColors.electricViolet, transform: 'translateY(-2px)' },
+                }}
+              >
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1.2 }}>
+                  <Avatar sx={{ bgcolor: brandColors.tintMist, color: brandColors.electricViolet, fontWeight: 700 }}>
+                    {c.name?.[0]?.toUpperCase() || 'B'}
+                  </Avatar>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography variant="subtitle2" fontWeight={700} color={brandColors.midnight} noWrap>
+                      {c.name}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary" noWrap>
+                      {c.industry || 'General'} {c.domain ? `• ${c.domain}` : ''}
+                    </Typography>
+                  </Box>
+                </Box>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 1 }}>
+                  <Chip
+                    icon={<PeopleIcon sx={{ fontSize: '14px !important' }} />}
+                    label={`${c.contactCount || 0} People`}
+                    size="small"
+                    sx={{ bgcolor: brandColors.tintMist, color: brandColors.electricViolet, fontWeight: 600, fontSize: '0.7rem' }}
+                  />
+                  <Typography variant="caption" color="text.secondary">
+                    {c.size || '—'}
+                  </Typography>
+                </Box>
+              </Card>
+            </Grid>
+          ))}
+        </Grid>
+      ) : (
+      /* Companies Table */
       <Card sx={{ border: '1px solid #ECE4F7' }}>
         <TableContainer>
           <Table size="medium">
@@ -441,6 +520,18 @@ export const CompaniesPage: React.FC = () => {
                       </Typography>
                     </TableCell>
                     <TableCell align="right" onClick={(e) => e.stopPropagation()}>
+                      <Tooltip title="Quick Preview">
+                        <IconButton
+                          size="small"
+                          onClick={() => {
+                            setPreviewCompany(c);
+                            prefetchCompanyDetails(c.id);
+                          }}
+                          sx={{ color: '#64748B', '&:hover': { color: brandColors.electricViolet } }}
+                        >
+                          <EyeIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
                       <Tooltip title="View Detail">
                         <IconButton
                           size="small"
@@ -458,6 +549,75 @@ export const CompaniesPage: React.FC = () => {
           </Table>
         </TableContainer>
       </Card>
+      )}
+
+      {/* Bigin Company Quick-Preview Slide-Over Drawer */}
+      <Drawer
+        anchor="right"
+        open={Boolean(previewCompany)}
+        onClose={() => setPreviewCompany(null)}
+        PaperProps={{ sx: { width: { xs: '100%', sm: 420 }, p: 2.5 } }}
+      >
+        {previewCompany && (
+          <Box>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 2 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                <Avatar sx={{ width: 44, height: 44, bgcolor: brandColors.electricViolet, fontWeight: 700 }}>
+                  {previewCompany.name?.[0]?.toUpperCase() || 'C'}
+                </Avatar>
+                <Box>
+                  <Typography variant="h6" fontWeight={800} color={brandColors.midnight}>
+                    {previewCompany.name}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {previewCompany.industry || 'No industry'} {previewCompany.domain ? `• ${previewCompany.domain}` : ''}
+                  </Typography>
+                </Box>
+              </Box>
+              <IconButton size="small" onClick={() => setPreviewCompany(null)}>
+                <CloseIcon fontSize="small" />
+              </IconButton>
+            </Box>
+            <Divider sx={{ mb: 2 }} />
+            <Box sx={{ mb: 2 }}>
+              <Typography variant="caption" fontWeight={700} color="#64748B" textTransform="uppercase">
+                Linked Contacts ({companyPreviewCache[previewCompany.id]?.contacts?.length ?? previewCompany.contactCount ?? 0})
+              </Typography>
+              <Box sx={{ mt: 1, display: 'flex', flexDirection: 'column', gap: 0.8 }}>
+                {(companyPreviewCache[previewCompany.id]?.contacts || []).slice(0, 4).map((ct: any) => (
+                  <Box key={ct.id} sx={{ p: 1, borderRadius: 1.5, bgcolor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+                    <Typography variant="body2" fontWeight={600}>{ct.name}</Typography>
+                    <Typography variant="caption" color="text.secondary">{ct.email || ct.jobTitle || 'Contact'}</Typography>
+                  </Box>
+                ))}
+              </Box>
+            </Box>
+            <Box sx={{ mb: 3 }}>
+              <Typography variant="caption" fontWeight={700} color="#64748B" textTransform="uppercase">
+                Linked Deals ({companyPreviewCache[previewCompany.id]?.deals?.length ?? 0})
+              </Typography>
+              <Box sx={{ mt: 1, display: 'flex', flexDirection: 'column', gap: 0.8 }}>
+                {(companyPreviewCache[previewCompany.id]?.deals || []).slice(0, 4).map((dl: any) => (
+                  <Box key={dl.id} sx={{ p: 1, borderRadius: 1.5, bgcolor: '#F8FAFC', border: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between' }}>
+                    <Typography variant="body2" fontWeight={600}>{dl.name}</Typography>
+                    <Typography variant="body2" fontWeight={700} color={brandColors.electricViolet}>
+                      {formatCurrency(dl.amount || 0, workspace?.currency)}
+                    </Typography>
+                  </Box>
+                ))}
+              </Box>
+            </Box>
+            <Button
+              variant="contained"
+              fullWidth
+              endIcon={<OpenIcon />}
+              onClick={() => navigate(`/companies/${previewCompany.id}`)}
+            >
+              Open Full Company Profile
+            </Button>
+          </Box>
+        )}
+      </Drawer>
 
       {/* Add Company Dialog */}
       <Dialog open={addOpen} onClose={() => setAddOpen(false)} maxWidth="xs" fullWidth>

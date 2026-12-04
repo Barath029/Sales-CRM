@@ -25,6 +25,12 @@ import {
   Alert,
   IconButton,
   Tooltip,
+  Checkbox,
+  Drawer,
+  Avatar,
+  Divider,
+  ToggleButtonGroup,
+  ToggleButton,
 } from '@mui/material';
 import {
   Search as SearchIcon,
@@ -34,8 +40,16 @@ import {
   Close as CloseIcon,
   OpenInNew as OpenIcon,
   CloudUpload as UploadIcon,
+  VisibilityOutlined as PreviewIcon,
+  ViewList as ListViewIcon,
+  GridView as GridViewIcon,
+  Download as ExportIcon,
+  EmailOutlined as EmailIcon,
+  PhoneOutlined as PhoneIcon,
+  ChevronLeft as CollapseIcon,
+  ChevronRight as ExpandIcon,
 } from '@mui/icons-material';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../core/api/client';
 import { brandColors } from '../../core/theme/theme';
 import { useAuth } from '../../core/auth/AuthContext';
@@ -45,6 +59,7 @@ const STAGES = ['All', 'Lead', 'Qualified', 'Customer', 'Lost / Inactive'];
 
 export const ContactsPage: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { workspace } = useAuth();
 
   const [contacts, setContacts] = useState<any[]>([]);
@@ -52,6 +67,10 @@ export const ContactsPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [selectedStage, setSelectedStage] = useState('All');
   const [importOpen, setImportOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
+  const [smartViewsOpen, setSmartViewsOpen] = useState(true);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [previewContact, setPreviewContact] = useState<any | null>(null);
   const fetchAbortRef = useRef<AbortController | null>(null);
 
   // Quick add state
@@ -69,6 +88,15 @@ export const ContactsPage: React.FC = () => {
   useEffect(() => {
     fetchContacts();
   }, [search, selectedStage]);
+
+  useEffect(() => {
+    if (searchParams.get('quickAdd') === '1') {
+      resetAddForm();
+      setAddOpen(true);
+      searchParams.delete('quickAdd');
+      setSearchParams(searchParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     const onImported = () => fetchContacts();
@@ -178,119 +206,285 @@ export const ContactsPage: React.FC = () => {
     }
   };
 
+  const visibleContacts =
+    selectedStage === 'All' ? contacts : contacts.filter((c) => c.lifecycleStage === selectedStage);
+
+  const toggleSelectAll = () => {
+    if (selectedIds.length === visibleContacts.length) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(visibleContacts.map((c) => c.id));
+    }
+  };
+
+  const toggleSelectOne = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]));
+  };
+
+  const handleExportSelectedCsv = () => {
+    const rows = visibleContacts.filter((c) => selectedIds.includes(c.id));
+    const csvHeader = 'Name,Email,Phone,Company,Stage\n';
+    const csvBody = rows
+      .map((r) =>
+        [r.name, r.email || '', r.phone || '', r.companyName || '', r.lifecycleStage || 'Lead']
+          .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+          .join(',')
+      )
+      .join('\n');
+    const blob = new Blob([csvHeader + csvBody], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'contacts_export.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
-    <Box sx={{ maxWidth: 1200, mx: 'auto' }}>
-      {/* Header */}
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
-        <Box>
-          <Typography variant="h4" fontWeight={700} color={brandColors.midnight}>
-            Contacts
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Manage your leads, prospects, and customer relationships
-          </Typography>
-        </Box>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-          <Button
-            variant="outlined"
-            startIcon={<UploadIcon />}
-            onClick={() => setImportOpen(true)}
-            sx={{
-              borderColor: brandColors.pastelLilac,
-              color: brandColors.electricViolet,
-              '&:hover': { borderColor: brandColors.electricViolet, bgcolor: brandColors.tintMist },
-              borderRadius: 2,
-              px: 2,
-              fontWeight: 600,
-            }}
-          >
-            Import Contacts
-          </Button>
-          <Button
-            variant="contained"
-            startIcon={<AddIcon />}
-            onClick={() => {
-              resetAddForm();
-              setAddOpen(true);
-            }}
-            sx={{
-              bgcolor: brandColors.electricViolet,
-              '&:hover': { bgcolor: brandColors.royalIndigo },
-              borderRadius: 2,
-              px: 2.5,
-            }}
-          >
-            Add Contact
-          </Button>
-        </Box>
-      </Box>
+    <Box sx={{ display: 'flex', gap: 1.5, width: '100%', minHeight: 'calc(100vh - 82px)' }}>
+      {/* Bigin Left Smart Views Sidebar */}
+      {smartViewsOpen && (
+        <Card
+          sx={{
+            width: 210,
+            flexShrink: 0,
+            border: '1px solid #E2E8F0',
+            p: 1.5,
+            display: { xs: 'none', md: 'flex' },
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            alignSelf: 'flex-start',
+          }}
+        >
+          <Box>
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.2 }}>
+              <Typography variant="caption" fontWeight={700} color="text.secondary" textTransform="uppercase" sx={{ fontSize: '0.68rem' }}>
+                Smart Views
+              </Typography>
+              <IconButton size="small" onClick={() => setSmartViewsOpen(false)} sx={{ p: 0.3 }}>
+                <CollapseIcon sx={{ fontSize: 16 }} />
+              </IconButton>
+            </Box>
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+              {STAGES.map((st) => {
+                const active = selectedStage === st;
+                const count =
+                  st === 'All' ? contacts.length : contacts.filter((c) => c.lifecycleStage === st).length;
+                return (
+                  <Box
+                    key={st}
+                    onClick={() => setSelectedStage(st)}
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      px: 1.2,
+                      py: 0.75,
+                      borderRadius: 1.5,
+                      cursor: 'pointer',
+                      bgcolor: active ? brandColors.tintMist : 'transparent',
+                      color: active ? brandColors.royalIndigo : brandColors.midnight,
+                      border: active ? `1px solid ${brandColors.pastelLilac}` : '1px solid transparent',
+                      '&:hover': { bgcolor: active ? brandColors.tintMist : '#F8FAFC' },
+                    }}
+                  >
+                    <Typography variant="body2" fontWeight={active ? 700 : 500} sx={{ fontSize: '0.78rem' }}>
+                      {st === 'All' ? 'All Contacts' : st}
+                    </Typography>
+                    <Chip
+                      label={count}
+                      size="small"
+                      sx={{
+                        height: 18,
+                        fontSize: '0.65rem',
+                        fontWeight: 700,
+                        bgcolor: active ? '#FFFFFF' : '#F1F5F9',
+                        color: active ? brandColors.electricViolet : '#64748B',
+                      }}
+                    />
+                  </Box>
+                );
+              })}
+            </Box>
+          </Box>
+        </Card>
+      )}
 
-      {/* Filter Bar */}
-      <Card sx={{ p: 2, mb: 3, border: '1px solid #ECE4F7' }}>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'center', justifyContent: 'space-between' }}>
-          {/* 1-Character Instant Search */}
-          <TextField
-            placeholder="Search by name, email, or phone (from 1st char)..."
-            size="small"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            sx={{ minWidth: 320, '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon sx={{ color: brandColors.lavender }} />
-                </InputAdornment>
-              ),
-              endAdornment: search ? (
-                <InputAdornment position="end">
-                  <IconButton size="small" onClick={() => setSearch('')}>
-                    <CloseIcon fontSize="small" />
-                  </IconButton>
-                </InputAdornment>
-              ) : null,
-            }}
-          />
+      {/* Main Content */}
+      <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+        {/* Header */}
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, flexWrap: 'wrap', gap: 1.5 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            {!smartViewsOpen && (
+              <Tooltip title="Show Smart Views">
+                <IconButton size="small" onClick={() => setSmartViewsOpen(true)} sx={{ bgcolor: '#FFFFFF', border: '1px solid #E2E8F0' }}>
+                  <ExpandIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            )}
+            <Box>
+              <Typography variant="h6" fontWeight={800} color={brandColors.midnight} sx={{ fontSize: '1.25rem', lineHeight: 1.2 }}>
+                Contacts
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                {visibleContacts.length} {visibleContacts.length === 1 ? 'contact' : 'contacts'} in {selectedStage === 'All' ? 'All Views' : selectedStage}
+              </Typography>
+            </Box>
+          </Box>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <ToggleButtonGroup
+              value={viewMode}
+              exclusive
+              onChange={(_, v) => v && setViewMode(v)}
+              size="small"
+              sx={{ height: 32, bgcolor: '#FFFFFF' }}
+            >
+              <ToggleButton value="table" sx={{ px: 1 }}>
+                <Tooltip title="List View"><ListViewIcon sx={{ fontSize: 17 }} /></Tooltip>
+              </ToggleButton>
+              <ToggleButton value="grid" sx={{ px: 1 }}>
+                <Tooltip title="Card View"><GridViewIcon sx={{ fontSize: 17 }} /></Tooltip>
+              </ToggleButton>
+            </ToggleButtonGroup>
 
-          {/* Compact Stage Pills */}
-          <Box sx={{ display: 'flex', gap: 1, overflowX: 'auto', py: 0.5 }}>
-            {STAGES.map((st) => {
-              const active = selectedStage === st;
-              return (
-                <Chip
-                  key={st}
-                  label={st}
-                  onClick={() => setSelectedStage(st)}
-                  sx={{
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    bgcolor: active ? brandColors.royalIndigo : '#FAF8FD',
-                    color: active ? '#FFFFFF' : brandColors.midnight,
-                    border: `1px solid ${active ? brandColors.royalIndigo : '#E8DFF5'}`,
-                    '&:hover': {
-                      bgcolor: active ? brandColors.royalIndigo : brandColors.tintMist,
-                    },
-                  }}
-                />
-              );
-            })}
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={<UploadIcon sx={{ fontSize: 16 }} />}
+              onClick={() => setImportOpen(true)}
+              sx={{
+                borderColor: brandColors.pastelLilac,
+                color: brandColors.electricViolet,
+                bgcolor: '#FFFFFF',
+                borderRadius: 2,
+                px: 1.5,
+                fontWeight: 600,
+              }}
+            >
+              Import
+            </Button>
+            <Button
+              variant="contained"
+              size="small"
+              startIcon={<AddIcon sx={{ fontSize: 16 }} />}
+              onClick={() => {
+                resetAddForm();
+                setAddOpen(true);
+              }}
+              sx={{ borderRadius: 2, px: 2 }}
+            >
+              + Contact
+            </Button>
           </Box>
         </Box>
-      </Card>
 
-      {/* Contacts Table */}
-      <Card sx={{ border: '1px solid #ECE4F7' }}>
-        <TableContainer>
-          <Table size="medium">
-            <TableHead sx={{ bgcolor: brandColors.canvasBg }}>
-              <TableRow>
-                <TableCell sx={{ fontWeight: 700, color: brandColors.midnight, py: 1.8 }}>Name</TableCell>
-                <TableCell sx={{ fontWeight: 700, color: brandColors.midnight }}>Email & Phone</TableCell>
-                <TableCell sx={{ fontWeight: 700, color: brandColors.midnight }}>Company</TableCell>
-                <TableCell sx={{ fontWeight: 700, color: brandColors.midnight }}>Lifecycle Stage</TableCell>
-                <TableCell sx={{ fontWeight: 700, color: brandColors.midnight }}>Owner</TableCell>
-                <TableCell align="right" sx={{ fontWeight: 700, color: brandColors.midnight }}>Actions</TableCell>
-              </TableRow>
-            </TableHead>
+        {/* Search & Bulk Action Bar */}
+        <Card sx={{ p: 1.4, mb: 2, border: '1px solid #E2E8F0' }}>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center', justifyContent: 'space-between' }}>
+            <TextField
+              placeholder="Search by name, email, or phone..."
+              size="small"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              sx={{ minWidth: { xs: '100%', sm: 300 }, '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchIcon sx={{ color: brandColors.electricViolet, fontSize: 18 }} />
+                  </InputAdornment>
+                ),
+                endAdornment: search ? (
+                  <InputAdornment position="end">
+                    <IconButton size="small" onClick={() => setSearch('')}>
+                      <CloseIcon fontSize="small" />
+                    </IconButton>
+                  </InputAdornment>
+                ) : null,
+              }}
+            />
+
+            {selectedIds.length > 0 && (
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, bgcolor: brandColors.tintMist, px: 1.5, py: 0.5, borderRadius: 2 }}>
+                <Typography variant="caption" fontWeight={700} color={brandColors.royalIndigo}>
+                  {selectedIds.length} selected
+                </Typography>
+                <Button size="small" startIcon={<ExportIcon sx={{ fontSize: 14 }} />} onClick={handleExportSelectedCsv} sx={{ fontSize: '0.72rem', py: 0.2 }}>
+                  Export CSV
+                </Button>
+                <Button size="small" onClick={() => setSelectedIds([])} sx={{ fontSize: '0.72rem', py: 0.2, color: '#64748B' }}>
+                  Clear
+                </Button>
+              </Box>
+            )}
+          </Box>
+        </Card>
+
+        {viewMode === 'grid' ? (
+          <Grid container spacing={1.8}>
+            {visibleContacts.map((c) => {
+              const badge = stageColor(c.lifecycleStage);
+              return (
+                <Grid item xs={12} sm={6} md={4} key={c.id}>
+                  <Card
+                    onClick={() => setPreviewContact(c)}
+                    sx={{
+                      p: 2,
+                      border: '1px solid #E2E8F0',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease',
+                      '&:hover': { borderColor: brandColors.electricViolet, transform: 'translateY(-2px)' },
+                    }}
+                  >
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.2 }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2 }}>
+                        <Avatar sx={{ bgcolor: brandColors.tintMist, color: brandColors.electricViolet, fontWeight: 700, width: 36, height: 36, fontSize: '0.85rem' }}>
+                          {c.name?.[0]?.toUpperCase() || 'C'}
+                        </Avatar>
+                        <Box>
+                          <Typography variant="subtitle2" fontWeight={700} color={brandColors.midnight}>
+                            {c.name}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {c.jobTitle || c.companyName || 'Contact'}
+                          </Typography>
+                        </Box>
+                      </Box>
+                      <Chip label={c.lifecycleStage || 'Lead'} size="small" sx={{ height: 20, fontSize: '0.66rem', fontWeight: 700, bgcolor: badge.bg, color: badge.text }} />
+                    </Box>
+                    <Typography variant="caption" display="block" color="text.secondary" noWrap>
+                      {c.email || 'No email'}
+                    </Typography>
+                    <Typography variant="caption" display="block" color="text.secondary">
+                      {c.phone || 'No phone'}
+                    </Typography>
+                  </Card>
+                </Grid>
+              );
+            })}
+          </Grid>
+        ) : (
+        /* Contacts Table */
+        <Card sx={{ border: '1px solid #E2E8F0' }}>
+          <TableContainer>
+            <Table size="small">
+              <TableHead sx={{ bgcolor: brandColors.canvasBg }}>
+                <TableRow>
+                  <TableCell padding="checkbox">
+                    <Checkbox
+                      size="small"
+                      checked={visibleContacts.length > 0 && selectedIds.length === visibleContacts.length}
+                      indeterminate={selectedIds.length > 0 && selectedIds.length < visibleContacts.length}
+                      onChange={toggleSelectAll}
+                    />
+                  </TableCell>
+                  <TableCell sx={{ fontWeight: 700, color: brandColors.midnight, py: 1.4 }}>Name</TableCell>
+                  <TableCell sx={{ fontWeight: 700, color: brandColors.midnight }}>Email & Phone</TableCell>
+                  <TableCell sx={{ fontWeight: 700, color: brandColors.midnight }}>Company</TableCell>
+                  <TableCell sx={{ fontWeight: 700, color: brandColors.midnight }}>Lifecycle Stage</TableCell>
+                  <TableCell sx={{ fontWeight: 700, color: brandColors.midnight }}>Owner</TableCell>
+                  <TableCell align="right" sx={{ fontWeight: 700, color: brandColors.midnight }}>Actions</TableCell>
+                </TableRow>
+              </TableHead>
             <TableBody>
               {loading ? (
                 // Skeletons while loading
@@ -339,9 +533,17 @@ export const ContactsPage: React.FC = () => {
                     <TableRow
                       key={c.id}
                       hover
-                      sx={{ cursor: 'pointer', '&:hover': { bgcolor: '#FAF8FD' } }}
-                      onClick={() => navigate(`/contacts/${c.id}`)}
+                      selected={selectedIds.includes(c.id)}
+                      sx={{ cursor: 'pointer', '&:hover': { bgcolor: '#F8FAFC' } }}
+                      onClick={() => setPreviewContact(c)}
                     >
+                      <TableCell padding="checkbox" onClick={(e) => e.stopPropagation()}>
+                        <Checkbox
+                          size="small"
+                          checked={selectedIds.includes(c.id)}
+                          onChange={() => toggleSelectOne(c.id)}
+                        />
+                      </TableCell>
                       <TableCell sx={{ fontWeight: 600, color: brandColors.midnight }}>
                         <Typography variant="subtitle2" fontWeight={700}>
                           {c.name}
@@ -414,7 +616,16 @@ export const ContactsPage: React.FC = () => {
                         </Typography>
                       </TableCell>
                       <TableCell align="right" onClick={(e) => e.stopPropagation()}>
-                        <Tooltip title="View Detail">
+                        <Tooltip title="Quick Preview">
+                          <IconButton
+                            size="small"
+                            onClick={() => setPreviewContact(c)}
+                            sx={{ color: '#64748B', '&:hover': { color: brandColors.electricViolet } }}
+                          >
+                            <PreviewIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                        <Tooltip title="Open Full Profile">
                           <IconButton
                             size="small"
                             onClick={() => navigate(`/contacts/${c.id}`)}
@@ -433,6 +644,62 @@ export const ContactsPage: React.FC = () => {
           </Table>
         </TableContainer>
       </Card>
+        )}
+      </Box>
+
+      {/* Bigin Quick-Preview Slide-Over Drawer */}
+      <Drawer
+        anchor="right"
+        open={Boolean(previewContact)}
+        onClose={() => setPreviewContact(null)}
+        PaperProps={{ sx: { width: { xs: '100%', sm: 400 }, p: 2.5 } }}
+      >
+        {previewContact && (
+          <Box>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 2 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                <Avatar sx={{ width: 44, height: 44, bgcolor: brandColors.electricViolet, fontWeight: 700 }}>
+                  {previewContact.name?.[0]?.toUpperCase() || 'C'}
+                </Avatar>
+                <Box>
+                  <Typography variant="h6" fontWeight={800} color={brandColors.midnight}>
+                    {previewContact.name}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {previewContact.jobTitle || 'Contact'} {previewContact.companyName ? `at ${previewContact.companyName}` : ''}
+                  </Typography>
+                </Box>
+              </Box>
+              <IconButton size="small" onClick={() => setPreviewContact(null)}>
+                <CloseIcon fontSize="small" />
+              </IconButton>
+            </Box>
+            <Divider sx={{ mb: 2 }} />
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.4, mb: 3 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <EmailIcon sx={{ fontSize: 18, color: brandColors.electricViolet }} />
+                <Typography variant="body2">{previewContact.email || 'No email'}</Typography>
+              </Box>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <PhoneIcon sx={{ fontSize: 18, color: brandColors.electricViolet }} />
+                <Typography variant="body2">{previewContact.phone || 'No phone'}</Typography>
+              </Box>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <BusinessIcon sx={{ fontSize: 18, color: '#EC4899' }} />
+                <Typography variant="body2">{previewContact.companyName || 'Unlinked'}</Typography>
+              </Box>
+            </Box>
+            <Button
+              variant="contained"
+              fullWidth
+              endIcon={<OpenIcon />}
+              onClick={() => navigate(`/contacts/${previewContact.id}`)}
+            >
+              Open Full Contact Profile
+            </Button>
+          </Box>
+        )}
+      </Drawer>
 
       {/* Quick Add Dialog (Minimal required: Name + Email or Phone) */}
       <Dialog open={addOpen} onClose={() => setAddOpen(false)} maxWidth="xs" fullWidth>
