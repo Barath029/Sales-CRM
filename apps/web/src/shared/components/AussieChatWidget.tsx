@@ -59,9 +59,9 @@ interface Message {
 }
 
 const STARTER_PROMPTS = [
+  'Show my won & open deals summary',
+  'What activities are due or overdue?',
   'How do I import Excel contacts?',
-  'How do pipeline stages & Win % work?',
-  'How do I schedule deal reminders?',
 ];
 
 function renderInlineFormatting(text: string): React.ReactNode[] {

@@ -155,7 +155,19 @@ export const theme = createTheme({
           borderRadius: 8,
           padding: '7px 18px',
           fontWeight: 600,
-          transition: 'all 0.2s ease-in-out',
+          transition: 'all 0.18s ease-in-out',
+          '&.MuiButton-colorInherit': {
+            border: '1.5px solid #FECACA',
+            color: '#991B1B',
+            backgroundColor: '#FFF5F5',
+            '&:hover, &:focus-visible, &:active': {
+              backgroundColor: '#FEE2E2',
+              color: '#DC2626',
+              borderColor: '#DC2626',
+              boxShadow: '0 0 0 4px rgba(239, 68, 68, 0.22), 0 4px 12px rgba(220, 38, 38, 0.2)',
+              transform: 'translateY(-1px)',
+            },
+          },
         },
         containedPrimary: {
           background: 'linear-gradient(135deg, #0284C7 0%, #0EA5E9 68%, #F472B6 100%)',

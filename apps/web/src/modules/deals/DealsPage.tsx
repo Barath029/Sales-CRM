@@ -141,6 +141,12 @@ export const DealsPage: React.FC = () => {
   const [cheerBanner, setCheerBanner] = useState<{ dealName: string; amount: number } | null>(null);
   const [closedDealsOpen, setClosedDealsOpen] = useState(false);
   const migratedFinalStageRef = useRef(false);
+  const boardScrollRef = useRef<HTMLDivElement>(null);
+  const panStateRef = useRef<{ active: boolean; startX: number; scrollLeft: number }>({
+    active: false,
+    startX: 0,
+    scrollLeft: 0,
+  });
 
   // Drag & drop state
   const [draggedDealId, setDraggedDealId] = useState<string | null>(null);
@@ -546,6 +552,7 @@ export const DealsPage: React.FC = () => {
     id: s.id,
     name: s.name,
     color: s.color || brandColors.electricViolet,
+    probability: s.probability,
     type:
       s.type ||
       (s.id === 'won' || /won|paid|complete|hired|placed|enrolled/i.test(s.name || '')
@@ -612,7 +619,16 @@ export const DealsPage: React.FC = () => {
 
   const filteredTotal = filteredDeals.reduce((sum, d) => sum + Number(d.amount || 0), 0);
   const stageProbMap = new Map<string, number>(
-    currentStages.map((s: any) => [s.id, Number(s.probability ?? (s.type === 'won' ? 100 : s.type === 'lost' ? 0 : 25))])
+    currentStages.map((s: any, idx: number) => [
+      s.id,
+      s.probability !== undefined && s.probability !== null
+        ? Number(s.probability)
+        : s.type === 'won'
+        ? 100
+        : s.type === 'lost'
+        ? 0
+        : Math.round(((idx + 1) / Math.max(1, currentStages.length)) * 100),
+    ])
   );
   const weightedForecast = filteredDeals.reduce(
     (sum, d) => sum + Number(d.amount || 0) * ((stageProbMap.get(d.stageId) || 0) / 100),
@@ -1667,6 +1683,31 @@ export const DealsPage: React.FC = () => {
           <>
             {viewMode === 'board' ? (
               <Box
+                ref={boardScrollRef}
+                onMouseDown={(e) => {
+                  const target = e.target as HTMLElement;
+                  // Only pan when clicking empty board background (not cards/buttons/inputs)
+                  if (target.closest('[draggable="true"], button, input, a, .MuiChip-root')) return;
+                  if (!boardScrollRef.current) return;
+                  panStateRef.current = {
+                    active: true,
+                    startX: e.pageX - boardScrollRef.current.offsetLeft,
+                    scrollLeft: boardScrollRef.current.scrollLeft,
+                  };
+                }}
+                onMouseMove={(e) => {
+                  if (!panStateRef.current.active || !boardScrollRef.current) return;
+                  e.preventDefault();
+                  const x = e.pageX - boardScrollRef.current.offsetLeft;
+                  const walk = (x - panStateRef.current.startX) * 1.2;
+                  boardScrollRef.current.scrollLeft = panStateRef.current.scrollLeft - walk;
+                }}
+                onMouseUp={() => {
+                  panStateRef.current.active = false;
+                }}
+                onMouseLeave={() => {
+                  panStateRef.current.active = false;
+                }}
                 sx={{
                   display: 'flex',
                   gap: 1.6,
@@ -1675,14 +1716,36 @@ export const DealsPage: React.FC = () => {
                   flexGrow: 1,
                   pb: 1.5,
                   height: { xs: 'auto', md: 'calc(100% - 115px)' },
-                  '&::-webkit-scrollbar': { height: 7 },
-                  '&::-webkit-scrollbar-thumb': { bgcolor: brandColors.pastelLilac, borderRadius: 4 },
+                  scrollbarWidth: 'thin',
+                  scrollbarColor: 'rgba(2, 132, 199, 0.25) transparent',
+                  '&::-webkit-scrollbar': { height: 10 },
+                  '&::-webkit-scrollbar-track': {
+                    bgcolor: 'transparent',
+                    borderRadius: 6,
+                  },
+                  '&:hover::-webkit-scrollbar-track': {
+                    bgcolor: 'rgba(224, 242, 254, 0.7)',
+                  },
+                  '&::-webkit-scrollbar-thumb': {
+                    bgcolor: 'rgba(2, 132, 199, 0.28)',
+                    borderRadius: 6,
+                    border: '2px solid transparent',
+                    backgroundClip: 'content-box',
+                    cursor: 'pointer',
+                    transition: 'background-color 0.15s ease',
+                    '&:hover': {
+                      bgcolor: brandColors.electricViolet,
+                    },
+                    '&:active': {
+                      bgcolor: brandColors.royalIndigo,
+                    },
+                  },
                 }}
               >
                 {visibleStages.map((st: any) => {
                   const stageDeals = filteredDeals.filter((d) => d.stageId === st.id);
                   const stageTotal = stageDeals.reduce((sum, d) => sum + (d.amount || 0), 0);
-                  const prob = stageProbMap.get(st.id) ?? 25;
+                  const prob = stageDeals.length > 0 ? (stageProbMap.get(st.id) ?? 0) : 0;
 
                   return (
                     <Box
@@ -1769,15 +1832,6 @@ export const DealsPage: React.FC = () => {
                                   color: brandColors.royalIndigo,
                                 }}
                               />
-                              <Tooltip title="Add deal to this stage">
-                                <IconButton
-                                  size="small"
-                                  onClick={() => handleOpenAddForStage(st.id)}
-                                  sx={{ p: 0.3, bgcolor: '#FFFFFF', border: '1px solid #E2E8F0', '&:hover': { color: brandColors.electricViolet, borderColor: brandColors.electricViolet } }}
-                                >
-                                  <AddIcon sx={{ fontSize: 14 }} />
-                                </IconButton>
-                              </Tooltip>
                             </Box>
                           </Box>
 

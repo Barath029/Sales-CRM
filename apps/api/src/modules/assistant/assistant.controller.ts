@@ -8,34 +8,161 @@ interface ChatTurn {
 }
 
 const CRM_KNOWLEDGE_BASE = `
-You are Aussie, the Sales CRM AI assistant. Answer concisely using headings and short bullet points.
+You are Aussie, the Sales CRM AI assistant. Answer concisely and helpfully using headings and short bullet points.
 Modules:
-- Today (/): Due activities (complete/remove), pipeline value, won deals, active deals.
-- Pipelines (/deals): Pipeline Board (drag-drop or Advance), Table View, Use a Template, Use & Edit, stage Win %, All/Open/Won/Lost filters.
-- Contacts (/contacts): 1-char search, Lifecycle Stage dropdown (Lead, Qualified, Customer, Lost / Inactive).
-- Companies (/companies): Accounts list with hover Eye icon quick preview.
-- Activities (/activities): Calendar (Month/Week/Day) & Tasks/Events/Calls tabs; High=Red, Medium=Orange, Low=Yellow; Deal Closing targets; Complete/Remove.
-- Reports (/reports): Pipeline value, weighted forecast (Amount x Win %), lead chart, Top Deals Closing Soon.
-- Import/Clean: Top bar Import Data (.csv/.xlsx/.xls, Skip/Update) & Clean Workspace.
-- Settings (/settings): 20 World Currencies, team invites, Update Password.
-Rules: Only describe these real features. Never say "Kanban".
+- Today (/): Due activities, active pipeline value, won deals, win rate.
+- Pipelines (/deals): Pipeline Board (drag-drop or Advance/Complete), Matrix Grid, Table View, Templates, Closed Deals drawer.
+- Contacts (/contacts): Smart views, instant search, Lifecycle Stage (Lead, Qualified, Customer, Lost / Inactive), click-to-call.
+- Companies (/companies): Accounts list/grid, employee count, owner, linked contacts & deals.
+- Activities (/activities): Calendar (Month/Week/Day) & Tasks/Events/Calls tabs; High=Red, Medium=Orange, Low=Yellow; Deal Closing targets.
+- Reports (/reports): Pipeline value, weighted forecast, stage funnel, lead chart, Top Deals Closing Soon.
+- Import: Top bar Import Data (.csv/.xlsx/.xls).
+- Settings (/settings): Currencies, team invites, Update Password.
+Rules: Answer using the live workspace database context provided below when the user asks about their deals, contacts, companies, revenue, or activities. Never invent numbers or records not in the context.
 `.trim();
 
-const replyCache = new Map<string, { reply: string; model: string; expiresAt: number }>();
-const CACHE_TTL_MS = 5 * 60 * 1000;
+const STOP_WORDS = new Set([
+  'what', 'which', 'show', 'tell', 'give', 'list', 'find', 'search', 'about', 'with', 'from',
+  'have', 'this', 'that', 'they', 'them', 'there', 'their', 'many', 'much', 'deals', 'deal',
+  'contacts', 'contact', 'companies', 'company', 'activities', 'activity', 'tasks', 'task',
+  'pipeline', 'won', 'open', 'closed', 'overdue', 'today', 'revenue', 'value', 'total', 'aussie',
+]);
 
-function buildFallbackReply(userMessage: string, summary: string): string {
+function extractSearchTerm(message: string): string | null {
+  const tokens = message
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 3 && !STOP_WORDS.has(t.toLowerCase()));
+  return tokens.length > 0 ? tokens[0] : null;
+}
+
+interface WorkspaceSnapshot {
+  workspaceName: string;
+  currency: string;
+  timezone: string;
+  counts: {
+    contacts: number;
+    companies: number;
+    deals: number;
+    openActivities: number;
+    overdueActivities: number;
+    todayActivities: number;
+  };
+  dealStats: {
+    openCount: number;
+    openValue: number;
+    wonCount: number;
+    wonValue: number;
+    lostCount: number;
+  };
+  recentDeals: any[];
+  openActivities: any[];
+  matchedRecords: {
+    deals: any[];
+    contacts: any[];
+    companies: any[];
+  };
+}
+
+function formatMoney(amount: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat('en-IN', {
+      style: 'currency',
+      currency: currency || 'INR',
+      maximumFractionDigits: 0,
+    }).format(amount || 0);
+  } catch {
+    return `${currency || 'INR'} ${amount || 0}`;
+  }
+}
+
+function buildFallbackReply(userMessage: string, snap: WorkspaceSnapshot): string {
   const q = userMessage.toLowerCase();
+  const fmt = (n: number) => formatMoney(n, snap.currency);
+
+  if (
+    q.includes('deal') ||
+    q.includes('revenue') ||
+    q.includes('pipeline') ||
+    q.includes('won') ||
+    q.includes('closed') ||
+    q.includes('sales')
+  ) {
+    const dealLines = snap.recentDeals
+      .slice(0, 6)
+      .map(
+        (d) =>
+          `- **${d.name}** (${fmt(Number(d.amount || 0))}) — Stage: \`${d.stage_id}\`${d.company_name ? ` • ${d.company_name}` : ''}`
+      )
+      .join('\n');
+
+    return `### Deals & Pipeline Summary (${snap.workspaceName})\n- **Open Deals**: ${snap.dealStats.openCount} (${fmt(snap.dealStats.openValue)})\n- **Won / Closed Deals**: ${snap.dealStats.wonCount} (${fmt(snap.dealStats.wonValue)})\n- **Lost Deals**: ${snap.dealStats.lostCount}\n\n${dealLines ? `**Recent Deals:**\n${dealLines}` : 'No deals found yet.'}`;
+  }
+
+  if (
+    q.includes('activity') ||
+    q.includes('activities') ||
+    q.includes('task') ||
+    q.includes('call') ||
+    q.includes('meeting') ||
+    q.includes('overdue') ||
+    q.includes('due') ||
+    q.includes('reminder')
+  ) {
+    const actLines = snap.openActivities
+      .slice(0, 6)
+      .map(
+        (a) =>
+          `- **${a.subject}** (${(a.type || 'task').toUpperCase()}, Priority: ${a.priority || 'medium'})${a.due_at ? ` • Due ${new Date(a.due_at).toLocaleDateString()}` : ''}`
+      )
+      .join('\n');
+
+    return `### Activities & Reminders (${snap.workspaceName})\n- **Open Activities**: ${snap.counts.openActivities}\n- **Due Today**: ${snap.counts.todayActivities}\n- **Overdue**: ${snap.counts.overdueActivities}\n\n${actLines ? `**Upcoming / Open Items:**\n${actLines}` : 'All caught up — no open activities!'}`;
+  }
+
+  if (
+    snap.matchedRecords.deals.length > 0 ||
+    snap.matchedRecords.contacts.length > 0 ||
+    snap.matchedRecords.companies.length > 0
+  ) {
+    const parts: string[] = [];
+    if (snap.matchedRecords.deals.length > 0) {
+      parts.push(
+        `**Matching Deals:**\n` +
+          snap.matchedRecords.deals
+            .map((d) => `- **${d.name}** (${fmt(Number(d.amount || 0))}) • Stage: \`${d.stage_id}\``)
+            .join('\n')
+      );
+    }
+    if (snap.matchedRecords.contacts.length > 0) {
+      parts.push(
+        `**Matching Contacts:**\n` +
+          snap.matchedRecords.contacts
+            .map((c) => `- **${`${c.first_name || ''} ${c.last_name || ''}`.trim()}** (${c.lifecycle_stage || 'Lead'})${c.email ? ` • ${c.email}` : ''}`)
+            .join('\n')
+      );
+    }
+    if (snap.matchedRecords.companies.length > 0) {
+      parts.push(
+        `**Matching Companies:**\n` +
+          snap.matchedRecords.companies
+            .map((co) => `- **${co.name}**${co.industry ? ` (${co.industry})` : ''}${co.size ? ` • ${co.size} employees` : ''}`)
+            .join('\n')
+      );
+    }
+    return `### Matching CRM Records\n${parts.join('\n\n')}`;
+  }
+
+  if (q.includes('contact') || q.includes('lead') || q.includes('company') || q.includes('companies')) {
+    return `### CRM Database Snapshot (${snap.workspaceName})\n- **Contacts**: ${snap.counts.contacts}\n- **Companies**: ${snap.counts.companies}\n- **Deals**: ${snap.counts.deals} (${snap.dealStats.wonCount} won • ${fmt(snap.dealStats.wonValue)})\n- **Open Activities**: ${snap.counts.openActivities}`;
+  }
+
   if (q.includes('import') || q.includes('excel') || q.includes('csv')) {
-    return `To import data:\n1. Click **Import Data** in the top bar (or **Import** on Contacts, Companies, or Deals).\n2. Select your target entity (**Contacts**, **Companies**, or **Deals**) and upload a \`.csv\`, \`.xlsx\`, or \`.xls\` file.\n3. Choose **Skip duplicates** or **Update existing** and click **Import**.\n\n*(Note: Add \`GEMINI_API_KEY\` in \`apps/api/.env\` to enable full Gemini AI responses for Aussie.)*`;
+    return `To import data:\n1. Click **Import Data** in the top bar (or **Import** on Contacts, Companies, or Deals).\n2. Upload a \`.csv\`, \`.xlsx\`, or \`.xls\` file and click **Import**.`;
   }
-  if (q.includes('pipeline') || q.includes('deal') || q.includes('stage') || q.includes('template')) {
-    return `In **Pipelines** (\`/deals\`):\n- **Drag and drop** deal cards across stages or click **Advance →**.\n- Click **Use a Template** in the left rail to preview or **Use & Edit** templates.\n- Click the **pencil icon** on any pipeline to rename stages, reorder them, or adjust **Win %**.\n\n*(Add \`GEMINI_API_KEY\` in \`apps/api/.env\` for full Gemini AI responses.)*`;
-  }
-  if (q.includes('activity') || q.includes('activities') || q.includes('calendar') || q.includes('reminder')) {
-    return `In **Activities** (\`/activities\`):\n- Switch between **Calendar** (Month/Week/Day) and **Tasks / Events / Calls**.\n- Reminders are color-coded by priority (**High** = Red, **Medium** = Orange, **Low** = Yellow).\n- Mark reminders **Completed (✓)** or **Remove** them to clear them from Today and Notifications.\n\n*(Add \`GEMINI_API_KEY\` in \`apps/api/.env\` for full Gemini AI responses.)*`;
-  }
-  return `Hi! I'm **Aussie**, your Sales CRM assistant.\n\nCurrent workspace snapshot: ${summary}\n\nTo enable full **Gemini AI** answers, set \`GEMINI_API_KEY\` in \`apps/api/.env\` and restart the API server. In the meantime, ask me about **Pipelines**, **Contacts**, **Companies**, **Activities/Calendar**, **Reports**, **Import Data**, or **Settings**!`;
+
+  return `Hi! I'm **Aussie**, your Sales CRM assistant for **${snap.workspaceName}**.\n\n**Live Database Snapshot:**\n- **Deals**: ${snap.dealStats.openCount} open (${fmt(snap.dealStats.openValue)}) • ${snap.dealStats.wonCount} won (${fmt(snap.dealStats.wonValue)})\n- **Contacts**: ${snap.counts.contacts} • **Companies**: ${snap.counts.companies}\n- **Open Activities**: ${snap.counts.openActivities} (${snap.counts.overdueActivities} overdue, ${snap.counts.todayActivities} due today)\n\nAsk me about your **deals**, **won revenue**, **overdue tasks**, or search for any **contact, company, or deal name**!`;
 }
 
 export async function chatWithAussie(req: Request, res: Response): Promise<void> {
@@ -48,38 +175,129 @@ export async function chatWithAussie(req: Request, res: Response): Promise<void>
       return;
     }
 
-    // Return cached reply for identical recent queries (saves free-tier tokens)
-    const cacheKey = `${req.workspaceId}:${message.toLowerCase()}`;
-    const cached = replyCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now() && history.length === 0) {
-      res.json({ reply: cached.reply, provider: 'cache', model: cached.model });
-      return;
-    }
+    const searchTerm = extractSearchTerm(message);
+    const likePattern = searchTerm ? `%${searchTerm}%` : null;
 
-    // Fetch lightweight live workspace context
-    const [wsRes, countsRes] = await Promise.all([
-      query(`SELECT name, currency, timezone FROM workspaces WHERE id = $1`, [req.workspaceId]),
-      query(
-        `SELECT
-           (SELECT COUNT(*)::int FROM contacts WHERE workspace_id = $1) AS contacts,
-           (SELECT COUNT(*)::int FROM companies WHERE workspace_id = $1) AS companies,
-           (SELECT COUNT(*)::int FROM deals WHERE workspace_id = $1) AS deals,
-           (SELECT COUNT(*)::int FROM activities WHERE workspace_id = $1 AND status <> 'completed') AS open_activities`,
-        [req.workspaceId]
-      ),
-    ]);
+    const [wsRes, countsRes, dealStatsRes, recentDealsRes, openActsRes, matchedDealsRes, matchedContactsRes, matchedCompaniesRes] =
+      await Promise.all([
+        query(`SELECT name, currency, timezone FROM workspaces WHERE id = $1`, [req.workspaceId]),
+        query(
+          `SELECT
+             (SELECT COUNT(*)::int FROM contacts WHERE workspace_id = $1) AS contacts,
+             (SELECT COUNT(*)::int FROM companies WHERE workspace_id = $1) AS companies,
+             (SELECT COUNT(*)::int FROM deals WHERE workspace_id = $1) AS deals,
+             (SELECT COUNT(*)::int FROM activities WHERE workspace_id = $1 AND status <> 'completed') AS open_activities,
+             (SELECT COUNT(*)::int FROM activities WHERE workspace_id = $1 AND status <> 'completed' AND due_at < DATE_TRUNC('day', NOW())) AS overdue_activities,
+             (SELECT COUNT(*)::int FROM activities WHERE workspace_id = $1 AND status <> 'completed' AND due_at >= DATE_TRUNC('day', NOW()) AND due_at < DATE_TRUNC('day', NOW()) + INTERVAL '1 day') AS today_activities`,
+          [req.workspaceId]
+        ),
+        query(
+          `SELECT
+             COUNT(*) FILTER (WHERE stage_id NOT IN ('won', 'lost') AND closed_at IS NULL)::int AS open_count,
+             COALESCE(SUM(amount) FILTER (WHERE stage_id NOT IN ('won', 'lost') AND closed_at IS NULL), 0)::numeric AS open_value,
+             COUNT(*) FILTER (WHERE stage_id = 'won')::int AS won_count,
+             COALESCE(SUM(amount) FILTER (WHERE stage_id = 'won'), 0)::numeric AS won_value,
+             COUNT(*) FILTER (WHERE stage_id = 'lost')::int AS lost_count
+           FROM deals
+           WHERE workspace_id = $1`,
+          [req.workspaceId]
+        ),
+        query(
+          `SELECT d.name, d.amount, d.stage_id, d.expected_close, d.closed_at, co.name AS company_name
+           FROM deals d
+           LEFT JOIN companies co ON co.id = d.company_id
+           WHERE d.workspace_id = $1
+           ORDER BY d.updated_at DESC NULLS LAST, d.created_at DESC
+           LIMIT 10`,
+          [req.workspaceId]
+        ),
+        query(
+          `SELECT subject, type, priority, due_at, status
+           FROM activities
+           WHERE workspace_id = $1 AND status <> 'completed'
+           ORDER BY due_at ASC NULLS LAST
+           LIMIT 10`,
+          [req.workspaceId]
+        ),
+        likePattern
+          ? query(
+              `SELECT name, amount, stage_id, expected_close
+               FROM deals
+               WHERE workspace_id = $1 AND name ILIKE $2
+               LIMIT 5`,
+              [req.workspaceId, likePattern]
+            )
+          : Promise.resolve({ rows: [] }),
+        likePattern
+          ? query(
+              `SELECT first_name, last_name, email, phone, lifecycle_stage
+               FROM contacts
+               WHERE workspace_id = $1 AND (first_name ILIKE $2 OR last_name ILIKE $2 OR email ILIKE $2)
+               LIMIT 5`,
+              [req.workspaceId, likePattern]
+            )
+          : Promise.resolve({ rows: [] }),
+        likePattern
+          ? query(
+              `SELECT name, industry, domain, size
+               FROM companies
+               WHERE workspace_id = $1 AND (name ILIKE $2 OR industry ILIKE $2 OR domain ILIKE $2)
+               LIMIT 5`,
+              [req.workspaceId, likePattern]
+            )
+          : Promise.resolve({ rows: [] }),
+      ]);
 
     const ws = wsRes.rows[0] || { name: 'Workspace', currency: 'INR', timezone: 'UTC' };
-    const counts = countsRes.rows[0] || { contacts: 0, companies: 0, deals: 0, open_activities: 0 };
-    const workspaceSummary = `Workspace "${ws.name}" (${ws.currency}, ${ws.timezone}) — ${counts.contacts} contacts, ${counts.companies} companies, ${counts.deals} deals, ${counts.open_activities} open activities.`;
+    const counts = countsRes.rows[0] || {};
+    const ds = dealStatsRes.rows[0] || {};
+
+    const snapshot: WorkspaceSnapshot = {
+      workspaceName: ws.name,
+      currency: ws.currency,
+      timezone: ws.timezone,
+      counts: {
+        contacts: Number(counts.contacts || 0),
+        companies: Number(counts.companies || 0),
+        deals: Number(counts.deals || 0),
+        openActivities: Number(counts.open_activities || 0),
+        overdueActivities: Number(counts.overdue_activities || 0),
+        todayActivities: Number(counts.today_activities || 0),
+      },
+      dealStats: {
+        openCount: Number(ds.open_count || 0),
+        openValue: Number(ds.open_value || 0),
+        wonCount: Number(ds.won_count || 0),
+        wonValue: Number(ds.won_value || 0),
+        lostCount: Number(ds.lost_count || 0),
+      },
+      recentDeals: recentDealsRes.rows,
+      openActivities: openActsRes.rows,
+      matchedRecords: {
+        deals: matchedDealsRes.rows,
+        contacts: matchedContactsRes.rows,
+        companies: matchedCompaniesRes.rows,
+      },
+    };
 
     if (!config.gemini.apiKey) {
       res.json({
-        reply: buildFallbackReply(message, workspaceSummary),
-        provider: 'fallback',
+        reply: buildFallbackReply(message, snapshot),
+        provider: 'db-assistant',
       });
       return;
     }
+
+    const dbContextText = [
+      `Workspace: ${snapshot.workspaceName} (${snapshot.currency}, ${snapshot.timezone})`,
+      `Counts: ${snapshot.counts.contacts} contacts, ${snapshot.counts.companies} companies, ${snapshot.counts.deals} total deals, ${snapshot.counts.openActivities} open activities (${snapshot.counts.overdueActivities} overdue, ${snapshot.counts.todayActivities} due today).`,
+      `Deal Totals: ${snapshot.dealStats.openCount} open (${formatMoney(snapshot.dealStats.openValue, snapshot.currency)}), ${snapshot.dealStats.wonCount} won (${formatMoney(snapshot.dealStats.wonValue, snapshot.currency)}), ${snapshot.dealStats.lostCount} lost.`,
+      `Recent Deals: ${JSON.stringify(snapshot.recentDeals)}`,
+      `Open Activities: ${JSON.stringify(snapshot.openActivities)}`,
+      searchTerm ? `Keyword Matches for "${searchTerm}": ${JSON.stringify(snapshot.matchedRecords)}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
 
     const contents = [
       ...history
@@ -111,12 +329,12 @@ export async function chatWithAussie(req: Request, res: Response): Promise<void>
         },
         body: JSON.stringify({
           system_instruction: {
-            parts: [{ text: `${CRM_KNOWLEDGE_BASE}\nContext: ${workspaceSummary}` }],
+            parts: [{ text: `${CRM_KNOWLEDGE_BASE}\n\nLIVE WORKSPACE DATABASE:\n${dbContextText}` }],
           },
           contents,
           generationConfig: {
-            temperature: 0.3,
-            maxOutputTokens: 350,
+            temperature: 0.25,
+            maxOutputTokens: 450,
           },
         }),
       });
@@ -135,7 +353,11 @@ export async function chatWithAussie(req: Request, res: Response): Promise<void>
     }
 
     if (!geminiData) {
-      res.status(502).json({ error: 'Gemini AI service is temporarily busy. Please try again in a moment.' });
+      // Graceful fallback using live DB data if Gemini is temporarily busy
+      res.json({
+        reply: buildFallbackReply(message, snapshot),
+        provider: 'db-assistant',
+      });
       return;
     }
 
@@ -143,11 +365,7 @@ export async function chatWithAussie(req: Request, res: Response): Promise<void>
       geminiData?.candidates?.[0]?.content?.parts
         ?.map((p: any) => p?.text || '')
         .join('')
-        .trim() || 'I could not generate a response right now. Please try again.';
-
-    if (history.length === 0 && replyCache.size < 200) {
-      replyCache.set(cacheKey, { reply, model: usedModel, expiresAt: Date.now() + CACHE_TTL_MS });
-    }
+        .trim() || buildFallbackReply(message, snapshot);
 
     res.json({ reply, provider: 'gemini', model: usedModel });
   } catch (err) {

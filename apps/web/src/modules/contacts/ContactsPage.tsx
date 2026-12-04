@@ -439,6 +439,10 @@ export const ContactsPage: React.FC = () => {
                     bgcolor: active ? brandColors.electricViolet : '#F8FAFC',
                     color: active ? '#FFFFFF' : brandColors.midnight,
                     border: `1px solid ${active ? brandColors.electricViolet : '#E2E8F0'}`,
+                    '&:hover, &:focus, &.MuiChip-clickable:hover': {
+                      bgcolor: active ? brandColors.royalIndigo : brandColors.tintMist,
+                      color: active ? '#FFFFFF' : brandColors.electricViolet,
+                    },
                   }}
                 />
               );

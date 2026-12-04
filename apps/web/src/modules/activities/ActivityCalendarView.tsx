@@ -242,13 +242,16 @@ export const ActivityCalendarView: React.FC<ActivityCalendarViewProps> = ({
     return map;
   }, [activities, deals, enabledCategories]);
 
-  // 42-day grid for Month view & Mini Calendar
+  // Grid for Month view & Mini Calendar (only current month's rows)
   const monthGridDays = useMemo(() => {
     const y = cursorDate.getFullYear();
     const m = cursorDate.getMonth();
     const first = new Date(y, m, 1);
-    const start = new Date(y, m, 1 - first.getDay());
-    return Array.from({ length: 42 }, (_, i) => {
+    const leadingEmpty = first.getDay();
+    const daysInMonth = new Date(y, m + 1, 0).getDate();
+    const totalCells = Math.ceil((leadingEmpty + daysInMonth) / 7) * 7;
+    const start = new Date(y, m, 1 - leadingEmpty);
+    return Array.from({ length: totalCells }, (_, i) => {
       const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
       return { date: d, dateKey: toLocalDateKey(d), isCurrentMonth: d.getMonth() === m };
     });
@@ -386,6 +389,9 @@ export const ActivityCalendarView: React.FC<ActivityCalendarViewProps> = ({
                 }}
               >
                 {monthGridDays.map(({ date, dateKey, isCurrentMonth }) => {
+                  if (!isCurrentMonth) {
+                    return <Box key={dateKey} sx={{ minHeight: 96, bgcolor: '#FAFAFC' }} />;
+                  }
                   const dayEvents = eventsByDate.get(dateKey) || [];
                   const isToday = dateKey === todayKey;
                   const isSelected = dateKey === selectedDateKey;
@@ -642,6 +648,9 @@ export const ActivityCalendarView: React.FC<ActivityCalendarViewProps> = ({
               </Typography>
             ))}
             {monthGridDays.map(({ date, dateKey, isCurrentMonth }) => {
+              if (!isCurrentMonth) {
+                return <Box key={dateKey} sx={{ height: 26 }} />;
+              }
               const hasEvents = (eventsByDate.get(dateKey) || []).length > 0;
               const isToday = dateKey === todayKey;
               const isSelected = dateKey === selectedDateKey;
