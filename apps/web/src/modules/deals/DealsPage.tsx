@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Box,
   Typography,
@@ -71,6 +71,7 @@ import { formatCurrency as formatCurrencyValue } from '../../core/utils/currency
 import { BulkImportDialog } from '../../shared/components/BulkImportDialog';
 import { PIPELINE_TEMPLATES, PipelineTemplate } from './pipelineTemplates';
 import { DealDetailDrawer } from './DealDetailDrawer';
+import { DealCelebrationOverlay } from './DealCelebrationOverlay';
 
 export const DealsPage: React.FC = () => {
   const { workspace } = useAuth();
@@ -139,6 +140,7 @@ export const DealsPage: React.FC = () => {
   const [closeChoiceDeal, setCloseChoiceDeal] = useState<any | null>(null);
   const [cheerBanner, setCheerBanner] = useState<{ dealName: string; amount: number } | null>(null);
   const [closedDealsOpen, setClosedDealsOpen] = useState(false);
+  const migratedFinalStageRef = useRef(false);
 
   // Drag & drop state
   const [draggedDealId, setDraggedDealId] = useState<string | null>(null);
@@ -166,6 +168,38 @@ export const DealsPage: React.FC = () => {
     window.addEventListener('crm:data-imported', onImported);
     return () => window.removeEventListener('crm:data-imported', onImported);
   }, []);
+
+  // Auto-move existing deals sitting in the final completion stage of custom pipelines (without a 'won' stage) into Closed Deals
+  useEffect(() => {
+    if (migratedFinalStageRef.current || pipelines.length === 0 || deals.length === 0) return;
+    const finalCompletionStageIds = new Set<string>();
+    pipelines.forEach((p: any) => {
+      const stages = Array.isArray(p.stages) ? p.stages : [];
+      if (stages.length === 0) return;
+      const hasExplicitWon = stages.some((s: any) => s.type === 'won' || s.id === 'won');
+      if (!hasExplicitWon) {
+        const lastStage = stages[stages.length - 1];
+        if (lastStage && lastStage.type !== 'lost' && lastStage.id !== 'lost') {
+          finalCompletionStageIds.add(lastStage.id);
+        }
+      }
+    });
+
+    const toComplete = deals.filter((d) => finalCompletionStageIds.has(d.stageId));
+    if (toComplete.length > 0) {
+      migratedFinalStageRef.current = true;
+      setDeals((prev) =>
+        prev.map((d) => (finalCompletionStageIds.has(d.stageId) ? { ...d, stageId: 'won' } : d))
+      );
+      Promise.all(
+        toComplete.map((d) => api.patch(`/deals/${d.id}/stage`, { stageId: 'won' }))
+      )
+        .then(() => fetchDeals())
+        .catch((err) => console.error('Failed to migrate final-stage deals:', err));
+    } else {
+      migratedFinalStageRef.current = true;
+    }
+  }, [pipelines, deals]);
 
   const fetchPipelines = async () => {
     try {
@@ -485,7 +519,7 @@ export const DealsPage: React.FC = () => {
         const closedDeal = previousDeals.find((d) => d.id === id);
         if (closedDeal) {
           setCheerBanner({ dealName: closedDeal.name, amount: Number(closedDeal.amount || 0) });
-          setTimeout(() => setCheerBanner(null), 4500);
+          setTimeout(() => setCheerBanner(null), 2500);
         }
       }
       fetchDeals();
@@ -598,7 +632,7 @@ export const DealsPage: React.FC = () => {
   );
 
   return (
-    <Box sx={{ display: 'flex', width: '100%', height: 'calc(100vh - 66px)', overflow: 'hidden' }}>
+    <Box sx={{ display: 'flex', width: '100%', height: { xs: 'auto', md: 'calc(100vh - 66px)' }, overflow: { xs: 'visible', md: 'hidden' } }}>
       {/* ============================================================== */}
       {/* BIGIN-STYLE SUB-SIDEBAR (Pipelines & Use a Template)           */}
       {/* ============================================================== */}
@@ -1295,6 +1329,7 @@ export const DealsPage: React.FC = () => {
                   startIcon={<UploadIcon sx={{ fontSize: 15 }} />}
                   onClick={() => setImportOpen(true)}
                   sx={{
+                    display: { xs: 'none', sm: 'inline-flex' },
                     bgcolor: '#FFFFFF',
                     borderColor: brandColors.pastelLilac,
                     color: brandColors.electricViolet,
@@ -1636,9 +1671,10 @@ export const DealsPage: React.FC = () => {
                   display: 'flex',
                   gap: 1.6,
                   overflowX: 'auto',
+                  scrollSnapType: { xs: 'x mandatory', md: 'none' },
                   flexGrow: 1,
                   pb: 1.5,
-                  height: 'calc(100% - 115px)',
+                  height: { xs: 'auto', md: 'calc(100% - 115px)' },
                   '&::-webkit-scrollbar': { height: 7 },
                   '&::-webkit-scrollbar-thumb': { bgcolor: brandColors.pastelLilac, borderRadius: 4 },
                 }}
@@ -1678,8 +1714,9 @@ export const DealsPage: React.FC = () => {
                         }
                       }}
                       sx={{
-                        flex: `0 0 ${columnWidth}px`,
-                        width: columnWidth,
+                        flex: { xs: '0 0 84vw', sm: `0 0 ${columnWidth}px` },
+                        width: { xs: '84vw', sm: columnWidth },
+                        scrollSnapAlign: 'start',
                         bgcolor: dragOverStageId === st.id ? 'rgba(224, 242, 254, 0.85)' : 'rgba(255, 255, 255, 0.72)',
                         backdropFilter: 'blur(12px)',
                         borderRadius: 3,
@@ -2441,41 +2478,12 @@ export const DealsPage: React.FC = () => {
         </Box>
       </Dialog>
 
-      {/* Minimal Cheer Animation Banner when a deal is closed/won */}
+      {/* 2.5s Center-Screen Party Poppers & Celebration Papers Animation */}
       {cheerBanner && (
-        <Box
-          sx={{
-            position: 'fixed',
-            top: 66,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            zIndex: 1500,
-            px: 3,
-            py: 1.4,
-            borderRadius: 3,
-            background: 'linear-gradient(135deg, #0284C7 0%, #38BDF8 60%, #F472B6 100%)',
-            color: '#FFFFFF',
-            boxShadow: '0 14px 36px rgba(2, 132, 199, 0.35)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 1.5,
-            animation: 'cheerPop 0.38s cubic-bezier(0.34, 1.56, 0.64, 1)',
-            '@keyframes cheerPop': {
-              '0%': { opacity: 0, transform: 'translate(-50%, -18px) scale(0.9)' },
-              '100%': { opacity: 1, transform: 'translate(-50%, 0) scale(1)' },
-            },
-          }}
-        >
-          <Typography sx={{ fontSize: '1.35rem', lineHeight: 1 }}>🎉</Typography>
-          <Box>
-            <Typography variant="subtitle2" fontWeight={800} sx={{ color: '#FFFFFF', lineHeight: 1.2 }}>
-              Congrats! Deal Closed Successfully!
-            </Typography>
-            <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.92)', fontWeight: 600 }}>
-              {cheerBanner.dealName} • {formatCurrency(cheerBanner.amount)} moved to Completed Deals
-            </Typography>
-          </Box>
-        </Box>
+        <DealCelebrationOverlay
+          dealName={cheerBanner.dealName}
+          formattedAmount={formatCurrency(cheerBanner.amount)}
+        />
       )}
 
       {/* Last-Stage Complete or Discard Deal Dialog */}

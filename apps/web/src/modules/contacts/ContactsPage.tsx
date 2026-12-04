@@ -31,6 +31,8 @@ import {
   Divider,
   ToggleButtonGroup,
   ToggleButton,
+  useTheme,
+  useMediaQuery,
 } from '@mui/material';
 import {
   Search as SearchIcon,
@@ -59,6 +61,8 @@ const STAGES = ['All', 'Lead', 'Qualified', 'Customer', 'Lost / Inactive'];
 
 export const ContactsPage: React.FC = () => {
   const navigate = useNavigate();
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const [searchParams, setSearchParams] = useSearchParams();
   const { workspace } = useAuth();
 
@@ -337,7 +341,7 @@ export const ContactsPage: React.FC = () => {
               exclusive
               onChange={(_, v) => v && setViewMode(v)}
               size="small"
-              sx={{ height: 32, bgcolor: '#FFFFFF' }}
+              sx={{ height: 32, bgcolor: '#FFFFFF', display: { xs: 'none', md: 'inline-flex' } }}
             >
               <ToggleButton value="table" sx={{ px: 1 }}>
                 <Tooltip title="List View"><ListViewIcon sx={{ fontSize: 17 }} /></Tooltip>
@@ -417,9 +421,32 @@ export const ContactsPage: React.FC = () => {
               </Box>
             )}
           </Box>
+
+          {/* Mobile Horizontal Stage Filter Pills */}
+          <Box sx={{ display: { xs: 'flex', md: 'none' }, gap: 0.8, overflowX: 'auto', mt: 1.2, pb: 0.3 }}>
+            {STAGES.map((st) => {
+              const active = selectedStage === st;
+              return (
+                <Chip
+                  key={st}
+                  label={st === 'All' ? 'All' : st}
+                  size="small"
+                  onClick={() => setSelectedStage(st)}
+                  sx={{
+                    fontWeight: 700,
+                    fontSize: '0.72rem',
+                    flexShrink: 0,
+                    bgcolor: active ? brandColors.electricViolet : '#F8FAFC',
+                    color: active ? '#FFFFFF' : brandColors.midnight,
+                    border: `1px solid ${active ? brandColors.electricViolet : '#E2E8F0'}`,
+                  }}
+                />
+              );
+            })}
+          </Box>
         </Card>
 
-        {viewMode === 'grid' ? (
+        {isMobile || viewMode === 'grid' ? (
           <Grid container spacing={1.8}>
             {visibleContacts.map((c) => {
               const badge = stageColor(c.lifecycleStage);
@@ -436,27 +463,55 @@ export const ContactsPage: React.FC = () => {
                     }}
                   >
                     <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.2 }}>
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2 }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2, minWidth: 0 }}>
                         <Avatar sx={{ bgcolor: brandColors.tintMist, color: brandColors.electricViolet, fontWeight: 700, width: 36, height: 36, fontSize: '0.85rem' }}>
                           {c.name?.[0]?.toUpperCase() || 'C'}
                         </Avatar>
-                        <Box>
-                          <Typography variant="subtitle2" fontWeight={700} color={brandColors.midnight}>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography variant="subtitle2" fontWeight={700} color={brandColors.midnight} noWrap>
                             {c.name}
                           </Typography>
-                          <Typography variant="caption" color="text.secondary">
+                          <Typography variant="caption" color="text.secondary" noWrap display="block">
                             {c.jobTitle || c.companyName || 'Contact'}
                           </Typography>
                         </Box>
                       </Box>
-                      <Chip label={c.lifecycleStage || 'Lead'} size="small" sx={{ height: 20, fontSize: '0.66rem', fontWeight: 700, bgcolor: badge.bg, color: badge.text }} />
+                      <Chip label={c.lifecycleStage || 'Lead'} size="small" sx={{ height: 20, fontSize: '0.66rem', fontWeight: 700, bgcolor: badge.bg, color: badge.text, flexShrink: 0 }} />
                     </Box>
                     <Typography variant="caption" display="block" color="text.secondary" noWrap>
                       {c.email || 'No email'}
                     </Typography>
-                    <Typography variant="caption" display="block" color="text.secondary">
-                      {c.phone || 'No phone'}
-                    </Typography>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 1 }}>
+                      <Typography variant="caption" color="text.secondary">
+                        {c.phone || 'No phone'}
+                      </Typography>
+                      <Box sx={{ display: 'flex', gap: 0.6 }} onClick={(e) => e.stopPropagation()}>
+                        {c.phone && (
+                          <Tooltip title={`Call ${c.phone}`}>
+                            <IconButton
+                              size="small"
+                              component="a"
+                              href={`tel:${c.phone}`}
+                              sx={{ bgcolor: '#DCFCE7', color: '#15803D', p: 0.6, '&:hover': { bgcolor: '#BBF7D0' } }}
+                            >
+                              <PhoneIcon sx={{ fontSize: 15 }} />
+                            </IconButton>
+                          </Tooltip>
+                        )}
+                        {c.email && (
+                          <Tooltip title={`Email ${c.email}`}>
+                            <IconButton
+                              size="small"
+                              component="a"
+                              href={`mailto:${c.email}`}
+                              sx={{ bgcolor: brandColors.tintMist, color: brandColors.electricViolet, p: 0.6 }}
+                            >
+                              <EmailIcon sx={{ fontSize: 15 }} />
+                            </IconButton>
+                          </Tooltip>
+                        )}
+                      </Box>
+                    </Box>
                   </Card>
                 </Grid>
               );

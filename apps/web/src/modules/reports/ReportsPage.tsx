@@ -195,30 +195,39 @@ export const ReportsPage: React.FC = () => {
             />
             <Divider sx={{ borderColor: '#ECE4F7' }} />
             <CardContent sx={{ p: 3 }}>
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.8 }}>
-                {stageFunnel.map((st: any) => (
-                  <Box key={st.stageId}>
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
-                      <Typography variant="caption" fontWeight={600} color={brandColors.midnight}>
-                        {st.stageName} ({st.count})
-                      </Typography>
-                      <Typography variant="caption" fontWeight={700} color={brandColors.electricViolet}>
-                        {formatCurrency(st.value)}
-                      </Typography>
-                    </Box>
-                    <LinearProgress
-                      variant="determinate"
-                      value={pipeline.totalPipelineValue > 0 ? Math.min(100, (st.value / pipeline.totalPipelineValue) * 100) : 10}
-                      sx={{
-                        height: 6,
-                        borderRadius: 3,
-                        bgcolor: brandColors.tintMist,
-                        '& .MuiLinearProgress-bar': { bgcolor: brandColors.electricViolet, borderRadius: 3 },
-                      }}
-                    />
+              {(() => {
+                const totalFunnelValue = stageFunnel.reduce((sum: number, s: any) => sum + Number(s.value || 0), 0);
+                return (
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.8 }}>
+                    {stageFunnel.map((st: any) => {
+                      const stVal = Number(st.value || 0);
+                      const pct = totalFunnelValue > 0 && stVal > 0 ? Math.min(100, Math.round((stVal / totalFunnelValue) * 100)) : 0;
+                      return (
+                        <Box key={st.stageId}>
+                          <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
+                            <Typography variant="caption" fontWeight={600} color={brandColors.midnight}>
+                              {st.stageName} ({st.count})
+                            </Typography>
+                            <Typography variant="caption" fontWeight={700} color={brandColors.electricViolet}>
+                              {formatCurrency(st.value)}
+                            </Typography>
+                          </Box>
+                          <LinearProgress
+                            variant="determinate"
+                            value={pct}
+                            sx={{
+                              height: 6,
+                              borderRadius: 3,
+                              bgcolor: brandColors.tintMist,
+                              '& .MuiLinearProgress-bar': { bgcolor: brandColors.electricViolet, borderRadius: 3 },
+                            }}
+                          />
+                        </Box>
+                      );
+                    })}
                   </Box>
-                ))}
-              </Box>
+                );
+              })()}
             </CardContent>
           </Card>
         </Grid>

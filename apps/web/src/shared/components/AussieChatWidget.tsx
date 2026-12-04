@@ -301,12 +301,12 @@ export const AussieChatWidget: React.FC = () => {
           elevation={8}
           sx={{
             position: 'fixed',
-            bottom: 84,
-            right: 24,
+            bottom: { xs: 136, md: 84 },
+            right: { xs: 14, md: 24 },
             width: 400,
-            maxWidth: 'calc(100vw - 32px)',
+            maxWidth: 'calc(100vw - 28px)',
             height: 520,
-            maxHeight: 'calc(100vh - 120px)',
+            maxHeight: { xs: 'calc(100vh - 154px)', md: 'calc(100vh - 108px)' },
             borderRadius: 3,
             border: '1px solid #ECE4F7',
             display: 'flex',
@@ -487,8 +487,8 @@ export const AussieChatWidget: React.FC = () => {
           onClick={() => setOpen((prev) => !prev)}
           sx={{
             position: 'fixed',
-            bottom: 22,
-            right: 24,
+            bottom: { xs: 74, md: 22 },
+            right: { xs: 14, md: 24 },
             background: 'linear-gradient(135deg, #0284C7 0%, #38BDF8 55%, #EC4899 100%)',
             color: '#FFFFFF',
             border: '2px solid rgba(255,255,255,0.75)',

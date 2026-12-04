@@ -137,11 +137,36 @@ export const TodayPage: React.FC = () => {
     return tasks.filter((t) => (t.type || 'task') === activityTab);
   }, [tasks, activityTab]);
 
-  const topDeals = useMemo(() => allDeals.slice(0, 5), [allDeals]);
+  const { wonStageIds, lostStageIds } = useMemo(() => {
+    const won = new Set<string>(['won']);
+    const lost = new Set<string>(['lost']);
+    pipelines.forEach((p) => {
+      (p.stages || []).forEach((s: any) => {
+        if (s.type === 'won' || s.id === 'won') won.add(s.id);
+        if (s.type === 'lost' || s.id === 'lost') lost.add(s.id);
+      });
+    });
+    return { wonStageIds: won, lostStageIds: lost };
+  }, [pipelines]);
 
-  const totalDealsCount = dealMetrics?.openDealsCount + (dealMetrics?.wonDealsCount || 0) || allDeals.length;
-  const winRate =
-    totalDealsCount > 0 ? Math.round(((dealMetrics?.wonDealsCount || 0) / totalDealsCount) * 100) : 0;
+  const activeOpenDeals = useMemo(
+    () => allDeals.filter((d) => !wonStageIds.has(d.stageId) && !lostStageIds.has(d.stageId)),
+    [allDeals, wonStageIds, lostStageIds]
+  );
+
+  const wonDeals = useMemo(
+    () => allDeals.filter((d) => wonStageIds.has(d.stageId)),
+    [allDeals, wonStageIds]
+  );
+
+  const topDeals = useMemo(() => activeOpenDeals.slice(0, 5), [activeOpenDeals]);
+
+  const computedOpenValue = dealMetrics?.totalPipelineValue ?? activeOpenDeals.reduce((sum, d) => sum + Number(d.amount || 0), 0);
+  const computedOpenCount = dealMetrics?.openDealsCount ?? activeOpenDeals.length;
+  const computedWonValue = dealMetrics?.wonValue || wonDeals.reduce((sum, d) => sum + Number(d.amount || 0), 0);
+  const computedWonCount = dealMetrics?.wonDealsCount || wonDeals.length;
+  const totalDealsCount = allDeals.length || computedOpenCount + computedWonCount;
+  const winRate = totalDealsCount > 0 ? Math.round((computedWonCount / totalDealsCount) * 100) : 0;
 
   const todayFormatted = new Date().toLocaleDateString('en-US', {
     weekday: 'long',
@@ -269,10 +294,10 @@ export const TodayPage: React.FC = () => {
                   Active Pipeline Value
                 </Typography>
                 <Typography variant="h5" fontWeight={800} sx={{ mt: 0.25, color: brandColors.midnight, fontSize: '1.45rem' }}>
-                  {formatCurrency(dealMetrics?.totalPipelineValue || 0)}
+                  {formatCurrency(computedOpenValue)}
                 </Typography>
                 <Typography variant="caption" color="text.secondary" fontWeight={500}>
-                  {dealMetrics?.openDealsCount || 0} active opportunities
+                  {computedOpenCount} active opportunities
                 </Typography>
               </Box>
               <Box sx={{ bgcolor: brandColors.tintMist, p: 1.1, borderRadius: 2 }}>
@@ -302,10 +327,10 @@ export const TodayPage: React.FC = () => {
                   Deals Won This Month
                 </Typography>
                 <Typography variant="h5" fontWeight={800} sx={{ mt: 0.25, color: '#16A34A', fontSize: '1.45rem' }}>
-                  {formatCurrency(dealMetrics?.wonValue || 0)}
+                  {formatCurrency(computedWonValue)}
                 </Typography>
                 <Typography variant="caption" color="text.secondary" fontWeight={500}>
-                  {dealMetrics?.wonDealsCount || 0} won deals
+                  {computedWonCount} won deals
                 </Typography>
               </Box>
               <Box sx={{ bgcolor: '#DCFCE7', p: 1.1, borderRadius: 2 }}>

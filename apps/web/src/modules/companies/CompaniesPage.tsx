@@ -28,6 +28,8 @@ import {
   ToggleButtonGroup,
   ToggleButton,
   Avatar,
+  useTheme,
+  useMediaQuery,
 } from '@mui/material';
 import {
   Search as SearchIcon,
@@ -41,6 +43,7 @@ import {
   VisibilityOutlined as EyeIcon,
   ViewList as ListViewIcon,
   GridView as GridViewIcon,
+  PhoneOutlined as PhoneIcon,
 } from '@mui/icons-material';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../core/api/client';
@@ -51,6 +54,8 @@ import { BulkImportDialog } from '../../shared/components/BulkImportDialog';
 
 export const CompaniesPage: React.FC = () => {
   const navigate = useNavigate();
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const [searchParams, setSearchParams] = useSearchParams();
   const { workspace } = useAuth();
   const [companyPreviewCache, setCompanyPreviewCache] = useState<Record<string, { contacts: any[]; deals: any[] }>>({});
@@ -161,22 +166,36 @@ export const CompaniesPage: React.FC = () => {
   return (
     <Box sx={{ maxWidth: 1200, mx: 'auto' }}>
       {/* Header */}
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
+      <Box
+        sx={{
+          display: 'flex',
+          flexDirection: { xs: 'column', sm: 'row' },
+          alignItems: { xs: 'flex-start', sm: 'center' },
+          justifyContent: 'space-between',
+          gap: 1.5,
+          mb: { xs: 2, sm: 3 },
+        }}
+      >
         <Box>
-          <Typography variant="h4" fontWeight={700} color={brandColors.midnight}>
+          <Typography
+            variant="h5"
+            fontWeight={800}
+            color={brandColors.midnight}
+            sx={{ fontSize: { xs: '1.25rem', sm: '1.5rem' }, lineHeight: 1.2 }}
+          >
             Companies
           </Typography>
-          <Typography variant="body2" color="text.secondary">
+          <Typography variant="body2" color="text.secondary" sx={{ fontSize: { xs: '0.78rem', sm: '0.85rem' } }}>
             View accounts, organizational hierarchies, and account-level revenue
           </Typography>
         </Box>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', width: { xs: '100%', sm: 'auto' } }}>
           <ToggleButtonGroup
             value={viewMode}
             exclusive
             onChange={(_, v) => v && setViewMode(v)}
             size="small"
-            sx={{ height: 34, bgcolor: '#FFFFFF' }}
+            sx={{ height: 34, bgcolor: '#FFFFFF', display: { xs: 'none', md: 'inline-flex' } }}
           >
             <ToggleButton value="table" sx={{ px: 1 }}>
               <Tooltip title="Table View"><ListViewIcon sx={{ fontSize: 17 }} /></Tooltip>
@@ -188,22 +207,28 @@ export const CompaniesPage: React.FC = () => {
 
           <Button
             variant="outlined"
-            startIcon={<UploadIcon />}
+            size="small"
+            startIcon={<UploadIcon sx={{ fontSize: 16 }} />}
             onClick={() => setImportOpen(true)}
             sx={{
               borderColor: brandColors.pastelLilac,
               color: brandColors.electricViolet,
+              bgcolor: '#FFFFFF',
               '&:hover': { borderColor: brandColors.electricViolet, bgcolor: brandColors.tintMist },
               borderRadius: 2,
-              px: 2,
+              px: { xs: 1.5, sm: 2 },
+              py: 0.7,
               fontWeight: 600,
+              whiteSpace: 'nowrap',
+              flex: { xs: 1, sm: 'none' },
             }}
           >
-            Import Companies
+            Import
           </Button>
           <Button
             variant="contained"
-            startIcon={<AddIcon />}
+            size="small"
+            startIcon={<AddIcon sx={{ fontSize: 16 }} />}
             onClick={() => {
               resetForm();
               setAddOpen(true);
@@ -212,7 +237,10 @@ export const CompaniesPage: React.FC = () => {
               bgcolor: brandColors.electricViolet,
               '&:hover': { bgcolor: brandColors.royalIndigo },
               borderRadius: 2,
-              px: 2.5,
+              px: { xs: 1.5, sm: 2.2 },
+              py: 0.7,
+              whiteSpace: 'nowrap',
+              flex: { xs: 1, sm: 'none' },
             }}
           >
             Add Company
@@ -221,13 +249,14 @@ export const CompaniesPage: React.FC = () => {
       </Box>
 
       {/* Filter & Search Bar */}
-      <Card sx={{ p: 2, mb: 3, border: '1px solid #ECE4F7' }}>
+      <Card sx={{ p: { xs: 1.4, sm: 2 }, mb: { xs: 2, sm: 3 }, border: '1px solid #ECE4F7' }}>
         <TextField
-          placeholder="Search companies by name or domain (from 1st character)..."
+          placeholder="Search companies by name or domain..."
           size="small"
+          fullWidth={isMobile}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          sx={{ minWidth: 340, '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
+          sx={{ minWidth: { xs: '100%', sm: 340 }, '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
@@ -245,7 +274,7 @@ export const CompaniesPage: React.FC = () => {
         />
       </Card>
 
-      {viewMode === 'grid' ? (
+      {isMobile || viewMode === 'grid' ? (
         <Grid container spacing={2}>
           {companies.map((c) => (
             <Grid item xs={12} sm={6} md={4} key={c.id}>
@@ -282,9 +311,23 @@ export const CompaniesPage: React.FC = () => {
                     size="small"
                     sx={{ bgcolor: brandColors.tintMist, color: brandColors.electricViolet, fontWeight: 600, fontSize: '0.7rem' }}
                   />
-                  <Typography variant="caption" color="text.secondary">
-                    {c.size || '—'}
-                  </Typography>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8 }} onClick={(e) => e.stopPropagation()}>
+                    {c.phone && (
+                      <Tooltip title={`Call ${c.phone}`}>
+                        <IconButton
+                          size="small"
+                          component="a"
+                          href={`tel:${c.phone}`}
+                          sx={{ bgcolor: '#DCFCE7', color: '#15803D', p: 0.5, '&:hover': { bgcolor: '#BBF7D0' } }}
+                        >
+                          <PhoneIcon sx={{ fontSize: 15 }} />
+                        </IconButton>
+                      </Tooltip>
+                    )}
+                    <Typography variant="caption" color="text.secondary">
+                      {c.size || '—'}
+                    </Typography>
+                  </Box>
                 </Box>
               </Card>
             </Grid>
