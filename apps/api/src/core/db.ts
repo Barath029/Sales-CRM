@@ -3,6 +3,7 @@ import { config } from './config.js';
 
 export let pool: Pool;
 let isConnected = false;
+let connectPromise: Promise<void> | null = null;
 
 const SCHEMA_SQL = `
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -195,11 +196,16 @@ function createPool(connectionString: string): Pool {
   const isLocal =
     connectionString.includes('127.0.0.1') ||
     connectionString.includes('localhost');
+  const maxConnections = parseInt(
+    process.env.PG_POOL_MAX || (process.env.VERCEL ? '3' : '20'),
+    10
+  );
+  const idleTimeoutMillis = process.env.VERCEL ? 10000 : 30000;
 
   const newPool = new Pool({
     connectionString,
-    max: 20,
-    idleTimeoutMillis: 30000,
+    max: maxConnections,
+    idleTimeoutMillis,
     connectionTimeoutMillis: 5000,
     ...(isLocal ? {} : { ssl: { rejectUnauthorized: false } }),
   });
@@ -211,31 +217,37 @@ function createPool(connectionString: string): Pool {
 
 export async function connectDB(): Promise<void> {
   if (isConnected) return;
+  if (connectPromise) return connectPromise;
 
-  try {
-    pool = createPool(config.databaseUrl);
-
+  connectPromise = (async () => {
     try {
-      await pool.query('SELECT 1');
-    } catch (err: any) {
-      if (err?.code === '3D000') {
-        // Database does not exist yet — create it and reconnect
-        await pool.end();
-        await ensureDatabaseExists(config.databaseUrl);
-        pool = createPool(config.databaseUrl);
-        await pool.query('SELECT 1');
-      } else {
-        throw err;
-      }
-    }
+      pool = createPool(config.databaseUrl);
 
-    await pool.query(SCHEMA_SQL);
-    isConnected = true;
-    console.log(`[DB] Connected to PostgreSQL (${config.databaseUrl.replace(/:[^:@]+@/, ':***@')})`);
-  } catch (err) {
-    console.error('[DB] Failed to connect to PostgreSQL:', err);
-    throw err;
-  }
+      try {
+        await pool.query('SELECT 1');
+      } catch (err: any) {
+        if (err?.code === '3D000') {
+          // Database does not exist yet — create it and reconnect
+          await pool.end();
+          await ensureDatabaseExists(config.databaseUrl);
+          pool = createPool(config.databaseUrl);
+          await pool.query('SELECT 1');
+        } else {
+          throw err;
+        }
+      }
+
+      await pool.query(SCHEMA_SQL);
+      isConnected = true;
+      console.log(`[DB] Connected to PostgreSQL (${config.databaseUrl.replace(/:[^:@]+@/, ':***@')})`);
+    } catch (err) {
+      connectPromise = null;
+      console.error('[DB] Failed to connect to PostgreSQL:', err);
+      throw err;
+    }
+  })();
+
+  return connectPromise;
 }
 
 export async function query<T extends QueryResultRow = any>(
@@ -264,5 +276,6 @@ export async function disconnectDB(): Promise<void> {
   if (!isConnected || !pool) return;
   await pool.end();
   isConnected = false;
+  connectPromise = null;
   console.log('[DB] Disconnected from PostgreSQL');
 }

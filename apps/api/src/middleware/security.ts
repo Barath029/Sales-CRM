@@ -31,6 +31,16 @@ export const corsOptions: CorsOptions = {
       .map((o) => o.trim())
       .filter(Boolean);
 
+    for (const vercelHost of [
+      process.env.VERCEL_URL,
+      process.env.VERCEL_PROJECT_PRODUCTION_URL,
+      process.env.VERCEL_BRANCH_URL,
+    ]) {
+      if (vercelHost) {
+        allowedOrigins.push(`https://${vercelHost.trim()}`);
+      }
+    }
+
     const isLocalDev =
       /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin) ||
       /^https?:\/\/(192\.168|172\.\d+|10\.\d+)\.\d+\.\d+(:\d+)?$/i.test(origin);

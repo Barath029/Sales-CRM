@@ -1,8 +1,10 @@
 import dotenv from 'dotenv';
 import path from 'path';
 
-// Load environment variables from apps/api/.env regardless of cwd
-dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+// Load environment variables from apps/api/.env in local development when available
+if (!process.env.VERCEL && typeof __dirname !== 'undefined') {
+  dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+}
 dotenv.config();
 
 function requireEnv(name: string): string {

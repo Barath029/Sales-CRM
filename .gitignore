@@ -1,6 +1,9 @@
 node_modules/
 dist/
 build/
+packages/shared/src/**/*.js
+packages/shared/src/**/*.d.ts
+packages/shared/tsconfig.tsbuildinfo
 .env
 .env.local
 *.log
